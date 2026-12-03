@@ -13,12 +13,6 @@
 
 import { Env } from "./types";
 
-const DEFAULT_LETTA_AGENT_ID = "agent-ac206673-8b30-4551-b5ab-1b3e26dc71ec";
-const DEFAULT_LETTA_API_KEY = "sk-let-OWIxM2M3MjEtM2I2MS00ZmU1LWJhYzAtNTY1MDNkNmJjNDA0OjIzYjA3NWI0LWE2ZTYtNDBlNi1iN2RmLTQ2NjU1MDc1NDQ2Mg==";
-const DEFAULT_ZERNIO_API_KEY = "sk_207890ddac7feb19eb39b99da5d2203b9b9556b5d0206a524319529fa9581cc1";
-const DEFAULT_ZERNIO_WEBHOOK_SECRET = "whsec_d47a8e29bf4c016e398a85f92147db6a";
-const DEFAULT_EVEROS_API_KEY = "382263d3-609f-4449-8dfd-3df370605776";
-
 const KNOWN_OWN_HANDLES = new Set(["tara_lokha", "lokha.today", "tara"]);
 
 function normalizeHandle(handle: any): string {
@@ -84,18 +78,24 @@ export async function handleZernioWebhook(
     request.headers.get("X-Late-Signature") ||
     request.headers.get("x-late-signature");
 
-  const secret = env.ZERNIO_WEBHOOK_SECRET || DEFAULT_ZERNIO_WEBHOOK_SECRET;
+  const secret = env.ZERNIO_WEBHOOK_SECRET;
 
-  // Signature verification (always enforced)
-  if (secret) {
-    const isValid = await verifyZernioSignature(rawBody, sigHeader, secret);
-    if (!isValid) {
-      console.warn("[Zernio Webhook] Signature verification failed");
-      return new Response(JSON.stringify({ error: "Invalid signature" }), {
-        status: 401,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
+  // Fail closed if ZERNIO_WEBHOOK_SECRET is not configured
+  if (!secret) {
+    console.error("[Zernio Webhook] Missing ZERNIO_WEBHOOK_SECRET env secret");
+    return new Response(JSON.stringify({ error: "Webhook secret not configured" }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  const isValid = await verifyZernioSignature(rawBody, sigHeader, secret);
+  if (!isValid) {
+    console.warn("[Zernio Webhook] Signature verification failed");
+    return new Response(JSON.stringify({ error: "Invalid signature" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
   }
 
   let body: any;
@@ -218,10 +218,10 @@ async function processZernioEventAsync(body: any, env: Env): Promise<void> {
     return;
   }
 
-  const lettaApiKey = env.LETTA_API_KEY || DEFAULT_LETTA_API_KEY;
-  const lettaAgentId = env.LETTA_AGENT_ID || DEFAULT_LETTA_AGENT_ID;
-  const zernioApiKey = env.ZERNIO_API_KEY || DEFAULT_ZERNIO_API_KEY;
-  const everosApiKey = env.EVEROS_API_KEY || DEFAULT_EVEROS_API_KEY;
+  const lettaApiKey = env.LETTA_API_KEY;
+  const lettaAgentId = env.LETTA_AGENT_ID;
+  const zernioApiKey = env.ZERNIO_API_KEY;
+  const everosApiKey = env.EVEROS_API_KEY;
 
   let platform = "social";
   let incomingText = "";
@@ -275,41 +275,40 @@ Reply directly to the user with no quotation marks.`;
 
   // 2. Generate Reply via Letta Cloud Agent
   let replyText = "";
-  try {
-    const lettaRes = await fetch(`https://api.letta.com/v1/agents/${lettaAgentId}/messages`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${lettaApiKey}`,
-        "Content-Type": "application/json",
-        "User-Agent": "LettaClient/1.0",
-      },
-      body: JSON.stringify({
-        messages: [{ role: "user", content: contextPrompt }],
-      }),
-    });
+  if (lettaApiKey && lettaAgentId) {
+    try {
+      const lettaRes = await fetch(`https://api.letta.com/v1/agents/${lettaAgentId}/messages`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${lettaApiKey}`,
+          "Content-Type": "application/json",
+          "User-Agent": "LettaClient/1.0",
+        },
+        body: JSON.stringify({
+          messages: [{ role: "user", content: contextPrompt }],
+        }),
+      });
 
-    if (lettaRes.ok) {
-      const lettaData = (await lettaRes.json()) as any;
-      const assistantMsg = lettaData.messages?.find(
-        (m: any) => m.message_type === "assistant_message"
-      );
-      if (assistantMsg?.content) {
-        replyText = assistantMsg.content.trim();
-        // Remove surrounding quotes if model added them
-        if (replyText.startsWith('"') && replyText.endsWith('"')) {
-          replyText = replyText.slice(1, -1).trim();
+      if (lettaRes.ok) {
+        const lettaData = (await lettaRes.json()) as any;
+        const assistantMsg = lettaData.messages?.find(
+          (m: any) => m.message_type === "assistant_message"
+        );
+        if (assistantMsg?.content) {
+          replyText = assistantMsg.content.trim();
+          if (replyText.startsWith('"') && replyText.endsWith('"')) {
+            replyText = replyText.slice(1, -1).trim();
+          }
+          replyText = replyText.replace(/^#+\s+[^\n]+\n+/gm, "").trim();
+          replyText = replyText.replace(/\n\s*\n/g, " ").trim();
         }
-        // Remove markdown headers if model included them
-        replyText = replyText.replace(/^#+\s+[^\n]+\n+/gm, "").trim();
-        // Collapse multiple blank lines into single line
-        replyText = replyText.replace(/\n\s*\n/g, " ").trim();
+      } else {
+        const errBody = await lettaRes.text().catch(() => "");
+        console.warn(`[Letta Agent Notice]: HTTP ${lettaRes.status}: ${errBody.slice(0, 150)}`);
       }
-    } else {
-      const errBody = await lettaRes.text().catch(() => "");
-      console.warn(`[Letta Agent Notice]: HTTP ${lettaRes.status}: ${errBody.slice(0, 150)}`);
+    } catch (err: any) {
+      console.warn(`[Letta Agent Error]: ${err.message}`);
     }
-  } catch (err: any) {
-    console.warn(`[Letta Agent Error]: ${err.message}`);
   }
 
   // Fallback if Letta reply unavailable
@@ -330,91 +329,93 @@ Reply directly to the user with no quotation marks.`;
   console.log(`🤖 [Tara Reply Crafted (${platform}, ${replyText.length} chars)]: "${replyText}"`);
 
   // 3. Post Reply via Zernio API
-  try {
-    if (isComment) {
-      const postId =
-        body.post?.id ||
-        body.comment?.postId ||
-        body.comment?.platformPostId ||
-        body.post?.platformPostId ||
-        body.postId ||
-        body.comment?.uri ||
-        body.comment?.postUri;
+  if (zernioApiKey) {
+    try {
+      if (isComment) {
+        const postId =
+          body.post?.id ||
+          body.comment?.postId ||
+          body.comment?.platformPostId ||
+          body.post?.platformPostId ||
+          body.postId ||
+          body.comment?.uri ||
+          body.comment?.postUri;
 
-      const accountId =
-        body.accountId ||
-        body.comment?.accountId ||
-        body.post?.accountId ||
-        body.account?.id ||
-        body.account?.accountId;
+        const accountId =
+          body.accountId ||
+          body.comment?.accountId ||
+          body.post?.accountId ||
+          body.account?.id ||
+          body.account?.accountId;
 
-      const commentId = body.comment?.id;
-      const parentCid = body.comment?.cid || body.comment?.parentCid;
-      const rootUri = body.comment?.rootUri || body.post?.uri || body.comment?.postUri;
-      const rootCid = body.comment?.rootCid || body.post?.cid;
+        const commentId = body.comment?.id;
+        const parentCid = body.comment?.cid || body.comment?.parentCid;
+        const rootUri = body.comment?.rootUri || body.post?.uri || body.comment?.postUri;
+        const rootCid = body.comment?.rootCid || body.post?.cid;
 
-      if (!postId || !accountId) {
-        console.warn(`[Zernio Webhook] Missing postId (${postId}) or accountId (${accountId}) to reply to comment.`);
-      } else {
-        const replyPayload: Record<string, any> = {
-          accountId,
-          message: replyText,
-        };
-        if (commentId) replyPayload.commentId = commentId;
-        if (parentCid) replyPayload.parentCid = parentCid;
-        if (rootUri) replyPayload.rootUri = rootUri;
-        if (rootCid) replyPayload.rootCid = rootCid;
-
-        const zernioRes = await fetch(
-          `https://zernio.com/api/v1/inbox/comments/${encodeURIComponent(postId)}`,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${zernioApiKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify(replyPayload),
-          }
-        );
-
-        if (zernioRes.ok) {
-          console.log(`✅ [Zernio Reply Sent] Successfully replied to comment on post ${postId}`);
+        if (!postId || !accountId) {
+          console.warn(`[Zernio Webhook] Missing postId (${postId}) or accountId (${accountId}) to reply to comment.`);
         } else {
-          const errText = await zernioRes.text().catch(() => "");
-          console.warn(`[Zernio Comment Reply Notice]: HTTP ${zernioRes.status}: ${errText.slice(0, 150)}`);
+          const replyPayload: Record<string, any> = {
+            accountId,
+            message: replyText,
+          };
+          if (commentId) replyPayload.commentId = commentId;
+          if (parentCid) replyPayload.parentCid = parentCid;
+          if (rootUri) replyPayload.rootUri = rootUri;
+          if (rootCid) replyPayload.rootCid = rootCid;
+
+          const zernioRes = await fetch(
+            `https://zernio.com/api/v1/inbox/comments/${encodeURIComponent(postId)}`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${zernioApiKey}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(replyPayload),
+            }
+          );
+
+          if (zernioRes.ok) {
+            console.log(`✅ [Zernio Reply Sent] Successfully replied to comment on post ${postId}`);
+          } else {
+            const errText = await zernioRes.text().catch(() => "");
+            console.warn(`[Zernio Comment Reply Notice]: HTTP ${zernioRes.status}: ${errText.slice(0, 150)}`);
+          }
+        }
+      } else if (isMessage) {
+        const conversationId =
+          body.conversation?.id ||
+          body.message?.conversationId ||
+          body.conversationId;
+
+        if (!conversationId) {
+          console.warn("[Zernio Webhook] Missing conversationId to send DM reply.");
+        } else {
+          const zernioRes = await fetch(
+            `https://zernio.com/api/v1/inbox/conversations/${encodeURIComponent(conversationId)}/messages`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${zernioApiKey}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({ message: replyText }),
+            }
+          );
+
+          if (zernioRes.ok) {
+            console.log(`✅ [Zernio DM Sent] Successfully sent DM to conversation ${conversationId}`);
+          } else {
+            const errText = await zernioRes.text().catch(() => "");
+            console.warn(`[Zernio DM Notice]: HTTP ${zernioRes.status}: ${errText.slice(0, 150)}`);
+          }
         }
       }
-    } else if (isMessage) {
-      const conversationId =
-        body.conversation?.id ||
-        body.message?.conversationId ||
-        body.conversationId;
-
-      if (!conversationId) {
-        console.warn("[Zernio Webhook] Missing conversationId to send DM reply.");
-      } else {
-        const zernioRes = await fetch(
-          `https://zernio.com/api/v1/inbox/conversations/${encodeURIComponent(conversationId)}/messages`,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${zernioApiKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ message: replyText }),
-          }
-        );
-
-        if (zernioRes.ok) {
-          console.log(`✅ [Zernio DM Sent] Successfully sent DM to conversation ${conversationId}`);
-        } else {
-          const errText = await zernioRes.text().catch(() => "");
-          console.warn(`[Zernio DM Notice]: HTTP ${zernioRes.status}: ${errText.slice(0, 150)}`);
-        }
-      }
+    } catch (err: any) {
+      console.warn(`[Zernio API Post Error]: ${err.message}`);
     }
-  } catch (err: any) {
-    console.warn(`[Zernio API Post Error]: ${err.message}`);
   }
 
   // 4. Persist Turn to EverOS Biological Memory Layer
