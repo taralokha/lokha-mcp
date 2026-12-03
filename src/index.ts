@@ -12,6 +12,9 @@ import { allTools, registerAllTools, generateOpenAPISpec } from "./tools";
 import { createPaymentRequirement, verifyPayment } from "./x402-config";
 import { handleZernioWebhook } from "./zernio-webhook";
 import { handleGumroadWebhook } from "./gumroad-webhook";
+import { handleCreemWebhook } from "./creem-webhook";
+import { handleDiscoveryRoutes } from "./discovery";
+import { detectPromptInjection } from "./security/pyresec";
 
 function createServer(env: Env, caller: CallerProfile) {
   const server = new McpServer({
@@ -49,6 +52,28 @@ export default {
     }
 
     // 2b. Real-time Gumroad Webhook endpoint for fiat sales alerts (<50ms return)
+    // 2c. Agent-native discovery cards (/.well-known/agent-card.json, /mcp/server-card, /llms.txt)
+    const discoveryRes = handleDiscoveryRoutes(request, url.origin);
+    if (discoveryRes) return discoveryRes;
+
+    // 2d. Creem.io Merchant of Record webhook (HMAC-SHA256 verified, 97/2/1 split)
+    if (url.pathname === "/webhook/creem") {
+      return handleCreemWebhook(request, env, ctx);
+    }
+
+    // 2e. pyresec prompt-injection guard on POST /mcp JSON-RPC payloads
+    if (request.method === "POST" && url.pathname.startsWith("/mcp")) {
+      const cloned = request.clone();
+      const rawMcpBody = await cloned.text().catch(() => "");
+      const inj = detectPromptInjection(rawMcpBody);
+      if (inj.blocked) {
+        return new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32003, message: inj.reason } }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+    }
+
     if (url.pathname === "/webhook/gumroad") {
       return handleGumroadWebhook(request, env, ctx);
     }
