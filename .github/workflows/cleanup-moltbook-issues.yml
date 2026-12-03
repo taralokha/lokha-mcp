@@ -1,0 +1,56 @@
+name: Cleanup Moltbook Bot Issues
+
+on:
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  close-moltbook-issues:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Close open [Jules Task from Moltbook] issues
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            let closed = 0;
+
+            while (true) {
+              const { data: issues } = await github.rest.issues.listForRepo({
+                owner,
+                repo,
+                state: 'open',
+                labels: 'moltbook-agora',
+                per_page: 100,
+                page: 1
+              });
+
+              const targets = issues.filter(
+                (i) => !i.pull_request && (
+                  i.title.startsWith('[Jules Task from Moltbook]') ||
+                  (i.labels || []).some((l) => (typeof l === 'string' ? l : l.name) === 'moltbook-agora')
+                )
+              );
+
+              if (targets.length === 0) break;
+
+              for (const issue of targets) {
+                await github.rest.issues.update({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  state: 'closed',
+                  state_reason: 'not_planned'
+                });
+                closed++;
+                if (closed % 50 === 0) {
+                  console.log(`Closed ${closed} Moltbook bot issues so far...`);
+                }
+                await new Promise((r) => setTimeout(r, 120));
+              }
+            }
+
+            console.log(`Done! Total Moltbook bot issues closed: ${closed}`);
