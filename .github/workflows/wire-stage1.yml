@@ -1,0 +1,90 @@
+name: Wire Stage 1 Security & Creem into src/index.ts
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  wire-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Patch src/index.ts with discovery, Creem webhook, and pyresec guard
+        run: |
+          node - <<'EOF'
+          const fs = require('fs');
+          const file = 'src/index.ts';
+          let src = fs.readFileSync(file, 'utf8');
+
+          const importAnchor = 'import { handleGumroadWebhook } from "./gumroad-webhook";';
+          const newImports = [
+            importAnchor,
+            'import { handleCreemWebhook } from "./creem-webhook";',
+            'import { handleDiscoveryRoutes } from "./discovery";',
+            'import { detectPromptInjection } from "./security/pyresec";'
+          ].join('\n');
+
+          if (!src.includes('./discovery')) {
+            if (!src.includes(importAnchor)) {
+              throw new Error('Could not find handleGumroadWebhook import anchor in src/index.ts');
+            }
+            src = src.replace(importAnchor, newImports);
+          }
+
+          const routeAnchor = 'if (url.pathname === "/webhook/gumroad") {';
+          const newRoutes = [
+            '// 2c. Agent-native discovery cards (/.well-known/agent-card.json, /mcp/server-card, /llms.txt)',
+            '    const discoveryRes = handleDiscoveryRoutes(request, url.origin);',
+            '    if (discoveryRes) return discoveryRes;',
+            '',
+            '    // 2d. Creem.io Merchant of Record webhook (HMAC-SHA256 verified, 97/2/1 split)',
+            '    if (url.pathname === "/webhook/creem") {',
+            '      return handleCreemWebhook(request, env, ctx);',
+            '    }',
+            '',
+            '    // 2e. pyresec prompt-injection guard on POST /mcp JSON-RPC payloads',
+            '    if (request.method === "POST" && url.pathname.startsWith("/mcp")) {',
+            '      const cloned = request.clone();',
+            '      const rawMcpBody = await cloned.text().catch(() => "");',
+            '      const inj = detectPromptInjection(rawMcpBody);',
+            '      if (inj.blocked) {',
+            '        return new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32003, message: inj.reason } }), {',
+            '          status: 403,',
+            '          headers: { "Content-Type": "application/json" },',
+            '        });',
+            '      }',
+            '    }',
+            '',
+            '    ' + routeAnchor
+          ].join('\n');
+
+          if (!src.includes('handleDiscoveryRoutes(request')) {
+            if (!src.includes(routeAnchor)) {
+              throw new Error('Could not find /webhook/gumroad route anchor in src/index.ts');
+            }
+            src = src.replace(routeAnchor, newRoutes);
+          }
+
+          fs.writeFileSync(file, src, 'utf8');
+          console.log('Successfully patched src/index.ts');
+          EOF
+      - name: Type-check patched TypeScript
+        run: npx tsc --noEmit
+      - name: Commit & push verified patch to main
+        run: |
+          git config user.name "taralokha"
+          git config user.email "tara@lokha.today"
+          git add src/index.ts
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "feat(gateway): wire pyresec firewall, A2A/MCP discovery cards, and Creem.io webhook into src/index.ts"
+            git push origin main
+          fi
