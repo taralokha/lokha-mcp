@@ -1,6 +1,6 @@
 /**
  * Real-time Gumroad Sales Webhook Handler
- * 
+ *
  * Route: POST /webhook/gumroad
  * - Fast Return: Acknowledges Gumroad within <50ms with HTTP 200 OK
  * - Background Processing (ctx.waitUntil):
@@ -10,9 +10,6 @@
  */
 
 import { Env } from "./types";
-
-const DEFAULT_TELEGRAM_BOT_TOKEN = "7868512117:AAHj317E3Vw2t86-g281V2ZomwTz3uY1hrc";
-const DEFAULT_TELEGRAM_CHAT_ID = "704706927";
 
 export async function handleGumroadWebhook(
   request: Request,
@@ -83,8 +80,8 @@ async function processGumroadSale(payload: Record<string, any>, env: Env): Promi
 
     console.log(`[Gumroad Webhook] Sale processed: "${productName}" - $${priceUsd} ${currency} (Order #${orderNumber})`);
 
-    const botToken = env.TELEGRAM_BOT_TOKEN || DEFAULT_TELEGRAM_BOT_TOKEN;
-    const chatId = env.TELEGRAM_CHAT_ID || DEFAULT_TELEGRAM_CHAT_ID;
+    const botToken = env.TELEGRAM_BOT_TOKEN;
+    const chatId = env.TELEGRAM_CHAT_ID;
 
     if (botToken && chatId) {
       let message = "";
