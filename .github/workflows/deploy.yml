@@ -30,18 +30,18 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify live discovery & Creem webhook fail-closed
+      - name: Verify live discovery, OAuth 2.1 metadata, and Creem webhook fail-closed
         run: |
           echo "=== /.well-known/agent-card.json ==="
-          curl -fsS https://mcp.lokha.today/.well-known/agent-card.json | head -c 400
+          curl -fsS https://mcp.lokha.today/.well-known/agent-card.json | head -c 300
           echo ""
-          echo "=== /mcp/server-card ==="
-          curl -fsS https://mcp.lokha.today/mcp/server-card | head -c 400
+          echo "=== /.well-known/oauth-authorization-server ==="
+          curl -fsS https://mcp.lokha.today/.well-known/oauth-authorization-server
           echo ""
-          echo "=== /llms.txt ==="
-          curl -fsS https://mcp.lokha.today/llms.txt | head -c 400
+          echo "=== /.well-known/oauth-protected-resource ==="
+          curl -fsS https://mcp.lokha.today/.well-known/oauth-protected-resource
           echo ""
-          echo "=== /webhook/creem fail-closed check (unsigned POST must return 401) ==="
+          echo "=== /webhook/creem fail-closed check (unsigned POST must return 401/403) ==="
           STATUS=$(curl -s -o /tmp/creem_resp.txt -w "%{http_code}" -X POST \
             -H "Content-Type: application/json" \
             -d '{"eventType":"checkout.completed","object":{"amount":1000}}' \

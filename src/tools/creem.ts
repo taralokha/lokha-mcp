@@ -7,8 +7,16 @@
 import { z } from "zod";
 import { CallerProfile, Env, ToolDefinition } from "../types";
 
-function assertOwner(caller?: CallerProfile): string | null {
-  if (!caller || caller.role !== "owner") {
+type ToolCtx = {
+  isPaid?: boolean;
+  payer?: string;
+  isAdmin?: boolean;
+  memberKey?: string;
+  caller?: CallerProfile;
+};
+
+function assertOwner(context?: ToolCtx): string | null {
+  if (!context?.isAdmin && context?.caller?.role !== "owner") {
     return "Forbidden: Creem.io billing tools require owner authentication (OAuth 2.1 or master Bearer token).";
   }
   return null;
@@ -82,8 +90,8 @@ export const creemTools: ToolDefinition[] = [
       pageSize: z.number().int().min(1).max(100).optional().default(20).describe("Items per page (default 20)"),
       testMode: z.boolean().optional().default(false).describe("Use Creem test-api.creem.io if true"),
     },
-    handler: async (args: { pageNumber?: number; pageSize?: number; testMode?: boolean }, env: Env, caller?: CallerProfile) => {
-      const denied = assertOwner(caller);
+    handler: async (args: { pageNumber?: number; pageSize?: number; testMode?: boolean }, env: Env, context?: ToolCtx) => {
+      const denied = assertOwner(context);
       if (denied) return { ok: false, error: denied };
       return callCreem("/products/search", { query: { page_number: args.pageNumber || 1, page_size: args.pageSize || 20 }, testMode: args.testMode }, env);
     },
@@ -97,8 +105,8 @@ export const creemTools: ToolDefinition[] = [
       productId: z.string().describe("Creem product ID (e.g. prod_...)"),
       testMode: z.boolean().optional().default(false),
     },
-    handler: async (args: { productId: string; testMode?: boolean }, env: Env, caller?: CallerProfile) => {
-      const denied = assertOwner(caller);
+    handler: async (args: { productId: string; testMode?: boolean }, env: Env, context?: ToolCtx) => {
+      const denied = assertOwner(context);
       if (denied) return { ok: false, error: denied };
       return callCreem("/products", { query: { product_id: args.productId }, testMode: args.testMode }, env);
     },
@@ -120,8 +128,8 @@ export const creemTools: ToolDefinition[] = [
       defaultSuccessUrl: z.string().url().optional(),
       testMode: z.boolean().optional().default(false),
     },
-    handler: async (args: any, env: Env, caller?: CallerProfile) => {
-      const denied = assertOwner(caller);
+    handler: async (args: any, env: Env, context?: ToolCtx) => {
+      const denied = assertOwner(context);
       if (denied) return { ok: false, error: denied };
       const body: Record<string, unknown> = {
         name: args.name,
@@ -151,8 +159,8 @@ export const creemTools: ToolDefinition[] = [
       requestId: z.string().optional(),
       testMode: z.boolean().optional().default(false),
     },
-    handler: async (args: any, env: Env, caller?: CallerProfile) => {
-      const denied = assertOwner(caller);
+    handler: async (args: any, env: Env, context?: ToolCtx) => {
+      const denied = assertOwner(context);
       if (denied) return { ok: false, error: denied };
       const body: Record<string, unknown> = {
         product_id: args.productId,
@@ -176,8 +184,8 @@ export const creemTools: ToolDefinition[] = [
       email: z.string().email().optional(),
       testMode: z.boolean().optional().default(false),
     },
-    handler: async (args: any, env: Env, caller?: CallerProfile) => {
-      const denied = assertOwner(caller);
+    handler: async (args: any, env: Env, context?: ToolCtx) => {
+      const denied = assertOwner(context);
       if (denied) return { ok: false, error: denied };
       if (args.action === "billing_portal") {
         if (!args.customerId) return { ok: false, error: "customerId is required for billing_portal" };
@@ -196,8 +204,8 @@ export const creemTools: ToolDefinition[] = [
       subscriptionId: z.string().describe("Creem subscription ID (e.g. sub_...)"),
       testMode: z.boolean().optional().default(false),
     },
-    handler: async (args: { action: "get" | "cancel"; subscriptionId: string; testMode?: boolean }, env: Env, caller?: CallerProfile) => {
-      const denied = assertOwner(caller);
+    handler: async (args: { action: "get" | "cancel"; subscriptionId: string; testMode?: boolean }, env: Env, context?: ToolCtx) => {
+      const denied = assertOwner(context);
       if (denied) return { ok: false, error: denied };
       if (args.action === "cancel") {
         return callCreem(`/subscriptions/${encodeURIComponent(args.subscriptionId)}/cancel`, { method: "POST", testMode: args.testMode }, env);
@@ -217,8 +225,8 @@ export const creemTools: ToolDefinition[] = [
       productId: z.string().optional(),
       testMode: z.boolean().optional().default(false),
     },
-    handler: async (args: any, env: Env, caller?: CallerProfile) => {
-      const denied = assertOwner(caller);
+    handler: async (args: any, env: Env, context?: ToolCtx) => {
+      const denied = assertOwner(context);
       if (denied) return { ok: false, error: denied };
       return callCreem("/transactions/search", {
         query: {
@@ -247,8 +255,8 @@ export const creemTools: ToolDefinition[] = [
       appliesToProducts: z.array(z.string()).optional().describe("List of Creem product IDs"),
       testMode: z.boolean().optional().default(false),
     },
-    handler: async (args: any, env: Env, caller?: CallerProfile) => {
-      const denied = assertOwner(caller);
+    handler: async (args: any, env: Env, context?: ToolCtx) => {
+      const denied = assertOwner(context);
       if (denied) return { ok: false, error: denied };
       const body: Record<string, unknown> = {
         name: args.name,
@@ -278,8 +286,8 @@ export const creemTools: ToolDefinition[] = [
       events: z.array(z.string()).optional().describe("Event list e.g. ['checkout.completed','subscription.paid']"),
       testMode: z.boolean().optional().default(false),
     },
-    handler: async (args: any, env: Env, caller?: CallerProfile) => {
-      const denied = assertOwner(caller);
+    handler: async (args: any, env: Env, context?: ToolCtx) => {
+      const denied = assertOwner(context);
       if (denied) return { ok: false, error: denied };
       if (args.action === "list") {
         return callCreem("/webhooks", { method: "GET", testMode: args.testMode }, env);
