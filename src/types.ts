@@ -32,6 +32,13 @@ export interface Env {
   GUMROAD_ACCESS_TOKEN?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;
+  CREEM_API_KEY?: string;
+  CREEM_TEST_API_KEY?: string;
+  CREEM_WEBHOOK_SECRET?: string;
+  GITHUB_OAUTH_CLIENT_ID?: string;
+  GITHUB_OAUTH_CLIENT_SECRET?: string;
+  GITHUB_ALLOWED_USERS?: string;
+  OAUTH_SIGNING_SECRET?: string;
 }
 
 export type PlatformRole = "owner" | "curator" | "author" | "agent" | "subscriber" | "anonymous";

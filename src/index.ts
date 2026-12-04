@@ -1,3 +1,4 @@
+import { handleOAuthRoutes } from "./oauth";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createLegacyMcpHandler } from "agents/mcp";
 import { Env, CallerProfile } from "./types";
@@ -73,6 +74,9 @@ export default {
         });
       }
     }
+
+    const oauthResp = await handleOAuthRoutes(request, env);
+    if (oauthResp) return oauthResp;
 
     if (url.pathname === "/webhook/gumroad") {
       return handleGumroadWebhook(request, env, ctx);

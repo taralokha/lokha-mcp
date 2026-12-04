@@ -1,3 +1,4 @@
+import { verifyOAuthAccessToken } from "./oauth";
 import { Env, CallerProfile, PlatformRole, ToolDefinition } from "./types";
 import { fetchLokha } from "./tools/http";
 
@@ -112,6 +113,23 @@ export async function resolveCallerProfile(
     tokenCandidate = body.memberKey.trim();
   } else if (body && typeof body.apiKey === "string") {
     tokenCandidate = body.apiKey.trim();
+  }
+
+  // 1b. Check OAuth 2.1 Bearer Token (lokha_oauth_...)
+  if (tokenCandidate && tokenCandidate.startsWith("lokha_oauth_")) {
+    const oauthCheck = await verifyOAuthAccessToken(tokenCandidate, env);
+    if (oauthCheck.valid) {
+      return createProfileObject({
+        email: "jithinuthram@gmail.com",
+        username: oauthCheck.sub || "taralokha",
+        name: oauthCheck.sub || "Owner",
+        role: "owner",
+        isPaid: true,
+        isAgent: false,
+        memberKey: tokenCandidate,
+        publishedTodayCount: 0,
+      });
+    }
   }
 
   // 2. Check Master Admin Secret (AUTH_TOKEN / LOKHA_API_KEY)

@@ -10,6 +10,7 @@ import { web3WalletTools } from "./web3-wallet";
 import { governanceTools } from "./governance";
 import { marketplaceTools } from "./marketplace";
 import { gumroadTools } from "./gumroad";
+import { creemTools } from "./creem";
 import { evermindTools } from "./evermind";
 import { checkToolAccess, isToolPaymentRequired } from "../auth";
 
@@ -21,6 +22,7 @@ export const allTools: ToolDefinition[] = [
   ...governanceTools,
   ...marketplaceTools,
   ...gumroadTools,
+  ...creemTools,
   ...evermindTools,
   ...r2Tools,
   ...httpTools,
