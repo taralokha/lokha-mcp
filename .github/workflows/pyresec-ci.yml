@@ -1,0 +1,48 @@
+name: PyreSec CI & Publish
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'packages/pyresec/**'
+      - '.github/workflows/pyresec-ci.yml'
+  pull_request:
+    paths:
+      - 'packages/pyresec/**'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish packages/pyresec to npm (requires NPM_TOKEN secret)'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Run pyresec unit tests
+        working-directory: packages/pyresec
+        run: npm test
+
+      - name: Smoke test CLI help
+        working-directory: packages/pyresec
+        run: node ./src/cli.mjs help
+
+      - name: Publish to npm (manual dispatch only)
+        if: github.event_name == 'workflow_dispatch' && inputs.publish == 'true'
+        working-directory: packages/pyresec
+        run: npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

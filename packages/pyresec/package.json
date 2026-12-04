@@ -1,0 +1,37 @@
+{
+  "name": "pyresec",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Zero-dependency security scanner and SHA-256 rug-pull pinner for MCP servers, mcp.json configs, and OpenClaw SKILL.md bundles. Built by lokha.today.",
+  "homepage": "https://lokha.today",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/taralokha/lokha-mcp.git",
+    "directory": "packages/pyresec"
+  },
+  "bin": {
+    "pyresec": "./src/cli.mjs"
+  },
+  "exports": {
+    ".": "./src/scanner.mjs"
+  },
+  "files": [
+    "src/",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/pyresec.test.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "security",
+    "prompt-injection",
+    "ai-agents",
+    "openclaw",
+    "lokha"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
