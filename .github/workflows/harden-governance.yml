@@ -1,0 +1,35 @@
+name: Harden Governance Tool
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  harden:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Harden governance.ts
+        run: node scripts/harden-governance.mjs
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Commit and push
+        run: |
+          git config user.name "taralokha"
+          git config user.email "tara@lokha.today"
+          git add src/tools/governance.ts
+          git diff --cached --quiet || git commit -m "security(governance): restrict previewUrl to https://*.lokha.today and cap proposal/spec lengths"
+          git push origin main
