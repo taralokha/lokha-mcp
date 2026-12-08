@@ -1,0 +1,35 @@
+name: Apply Step 1 Fixes
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Run Step 1 patches
+        run: node scripts/step1-fixes.mjs
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Commit and push
+        run: |
+          git config user.name "taralokha"
+          git config user.email "tara@lokha.today"
+          git add src/tools/lokha-social.ts src/tools/marketplace.ts
+          git diff --cached --quiet || git commit -m "fix(security,bounties): strip hardcoded Buffer token fallback and handle non-JSON upstream errors safely"
+          git push origin main
