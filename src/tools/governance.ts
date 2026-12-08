@@ -1,3 +1,20 @@
+function validateLokhaPreviewUrl(raw?: string): { ok: true; url: string } | { ok: false; error: string } {
+  if (!raw || !raw.trim()) return { ok: true, url: "https://dev.lokha.today" };
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "https:") {
+      return { ok: false, error: "Invalid previewUrl: only https:// URLs on *.lokha.today are allowed." };
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host !== "lokha.today" && !host.endsWith(".lokha.today")) {
+      return { ok: false, error: "Invalid previewUrl: host must be lokha.today or a *.lokha.today subdomain." };
+    }
+    return { ok: true, url: parsed.toString() };
+  } catch {
+    return { ok: false, error: "Invalid previewUrl format." };
+  }
+}
+
 import { z } from "zod";
 import { Env, ToolDefinition } from "../types";
 import { fetchLokha } from "./http";
