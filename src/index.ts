@@ -78,9 +78,8 @@ export default {
     const oauthResp = await handleOAuthRoutes(request, env);
     if (oauthResp) return oauthResp;
     if (url.pathname === "/oauth/mcp") {
-      const rewrittenUrl = new URL(request.url);
-      rewrittenUrl.pathname = "/mcp";
-      request = new Request(rewrittenUrl.toString(), request);
+      url.pathname = "/mcp";
+      request = new Request(url.toString(), request);
     }
 
     if (url.pathname === "/webhook/gumroad") {
