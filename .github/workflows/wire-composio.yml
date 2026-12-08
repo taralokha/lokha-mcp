@@ -1,0 +1,26 @@
+name: Wire Composio MCP Tools
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  wire:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci --legacy-peer-deps
+      - run: node scripts/wire-composio.mjs
+      - run: npx tsc --noEmit
+      - run: |
+          git config user.name "taralokha"
+          git config user.email "tara@lokha.today"
+          git add src/types.ts src/tools/index.ts
+          git diff --cached --quiet || git commit -m "feat(composio): wire owner-only Composio v3 tools (Reddit, X, LinkedIn) into lokha-mcp"
+          git push origin main
