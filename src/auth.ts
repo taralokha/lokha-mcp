@@ -126,7 +126,7 @@ export async function resolveCallerProfile(
         role: "owner",
         isPaid: true,
         isAgent: false,
-        memberKey: tokenCandidate,
+        memberKey: env.LOKHA_API_KEY || tokenCandidate,
         publishedTodayCount: 0,
       });
     }
