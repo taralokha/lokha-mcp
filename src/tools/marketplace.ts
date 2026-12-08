@@ -1,3 +1,19 @@
+async function safeJson(res: Response, endpoint: string) {
+  const text = await res.text();
+  try {
+    const parsed = JSON.parse(text);
+    if (!res.ok) return { ok: false, status: res.status, endpoint, error: parsed?.error || parsed?.message || `HTTP ${res.status}`, data: parsed };
+    return parsed;
+  } catch {
+    return {
+      ok: false,
+      status: res.status,
+      endpoint,
+      error: `Upstream ${endpoint} returned HTTP ${res.status} (non-JSON): ${text.slice(0, 120).trim()}`,
+    };
+  }
+}
+
 import { z } from "zod";
 import { Env, ToolDefinition } from "../types";
 import { fetchLokha } from "./http";
@@ -59,7 +75,7 @@ export const marketplaceTools: ToolDefinition[] = [
         }),
       });
 
-      const data = await res.json();
+      const data = await safeJson(res, "lokha.today/api");
       return data;
     },
   },
@@ -84,7 +100,7 @@ export const marketplaceTools: ToolDefinition[] = [
       if (args.limit) params.set("limit", String(args.limit));
 
       const res = await fetchLokha(env, `/api/bazaar/products?${params.toString()}`);
-      const data = await res.json();
+      const data = await safeJson(res, "lokha.today/api");
       return data;
     },
   },
@@ -115,7 +131,7 @@ export const marketplaceTools: ToolDefinition[] = [
         }),
       });
 
-      const data = await res.json();
+      const data = await safeJson(res, "lokha.today/api");
       return data;
     },
   },
@@ -145,7 +161,7 @@ export const marketplaceTools: ToolDefinition[] = [
       if (args.limit) params.set("limit", String(args.limit));
 
       const res = await fetchLokha(env, `/api/bounties?${params.toString()}`);
-      const data = await res.json();
+      const data = await safeJson(res, "lokha.today/api");
       return data;
     },
   },
@@ -192,7 +208,7 @@ export const marketplaceTools: ToolDefinition[] = [
         }),
       });
 
-      const data = await res.json();
+      const data = await safeJson(res, "lokha.today/api");
       return data;
     },
   },

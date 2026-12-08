@@ -61,8 +61,8 @@ async function resolveBufferToken(
     return env.BUFFER_ACCESS_TOKEN.trim();
   }
 
-  // Default Lokha platform Buffer token fallback (Tara active Buffer token)
-  return "-DrUNZy6OoXGZA-20JWC7adAqLutEROoQW3UqMthyq8";
+  // No hardcoded fallback token; require user or Worker secret BUFFER_ACCESS_TOKEN
+  return "";
 }
 
 // ============================================================================
