@@ -40,7 +40,7 @@ const PLANS = [
   },
 ];
 
-export function handleDiscoveryRoutes(request: Request): Response | null {
+export function handleDiscoveryRoutes(request: Request, _env?: unknown): Response | null {
   const url = new URL(request.url);
   const path = url.pathname;
 
