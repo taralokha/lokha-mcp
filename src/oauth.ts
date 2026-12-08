@@ -19,7 +19,8 @@ const STATE_TTL_SEC = 600; // 10 minutes
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, Mcp-Session-Id",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version",
+  "Access-Control-Expose-Headers": "WWW-Authenticate, Mcp-Session-Id",
 };
 
 function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
@@ -32,6 +33,12 @@ function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, 
       ...extraHeaders,
     },
   });
+}
+
+function randomHex(byteLen: number): string {
+  const arr = new Uint8Array(byteLen);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 function base64UrlEncode(bytes: Uint8Array): string {
@@ -118,13 +125,28 @@ export async function verifyOAuthAccessToken(
   return { valid: true, sub: payload.sub, role: "owner" };
 }
 
+function authServerMetadata() {
+  return {
+    issuer: ISSUER,
+    authorization_endpoint: `${ISSUER}/oauth/authorize`,
+    token_endpoint: `${ISSUER}/oauth/token`,
+    registration_endpoint: `${ISSUER}/oauth/register`,
+    response_types_supported: ["code"],
+    response_modes_supported: ["query"],
+    grant_types_supported: ["authorization_code", "refresh_token"],
+    code_challenge_methods_supported: ["S256"],
+    token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
+    scopes_supported: ["mcp:read", "mcp:write", "mcp:admin"],
+  };
+}
+
 export async function handleOAuthRoutes(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
   const path = url.pathname;
 
   if (
     request.method === "OPTIONS" &&
-    (path.startsWith("/oauth/") || path.startsWith("/.well-known/oauth-"))
+    (path.startsWith("/oauth/") || path.startsWith("/.well-known/oauth-") || path.startsWith("/.well-known/openid-configuration"))
   ) {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
@@ -137,9 +159,14 @@ export async function handleOAuthRoutes(request: Request, env: Env): Promise<Res
     if (token && token.startsWith("lokha_oauth_")) {
       const check = await verifyOAuthAccessToken(token, env);
       authorized = check.valid;
-    } else if (token && ((env.AUTH_TOKEN && token === env.AUTH_TOKEN.trim()) || (env.LOKHA_API_KEY && token === env.LOKHA_API_KEY.trim()))) {
+    } else if (
+      token &&
+      ((env.AUTH_TOKEN && token === env.AUTH_TOKEN.trim()) ||
+        (env.LOKHA_API_KEY && token === env.LOKHA_API_KEY.trim()))
+    ) {
       authorized = true;
     }
+    console.log("[oauth]", request.method, path, "authorized:", authorized);
     if (!authorized) {
       return jsonResponse(
         {
@@ -148,20 +175,16 @@ export async function handleOAuthRoutes(request: Request, env: Env): Promise<Res
         },
         401,
         {
-          "WWW-Authenticate": `Bearer resource_metadata="${ISSUER}/.well-known/oauth-protected-resource"`,
+          "WWW-Authenticate": `Bearer realm="lokha-mcp", resource_metadata="${ISSUER}/.well-known/oauth-protected-resource"`,
         }
       );
     }
-    // Authorized! Let src/index.ts forward /oauth/mcp into the MCP server handler
     return null;
   }
 
   // RFC 9728 Protected Resource Metadata
-  if (
-    path === "/.well-known/oauth-protected-resource" ||
-    path === "/.well-known/oauth-protected-resource/mcp" ||
-    path === "/.well-known/oauth-protected-resource/oauth/mcp"
-  ) {
+  if (path.startsWith("/.well-known/oauth-protected-resource")) {
+    console.log("[oauth]", request.method, path);
     return jsonResponse({
       resource: `${ISSUER}/oauth/mcp`,
       authorization_servers: [ISSUER],
@@ -170,22 +193,16 @@ export async function handleOAuthRoutes(request: Request, env: Env): Promise<Res
     });
   }
 
-  // RFC 8414 Authorization Server Metadata
-  if (path === "/.well-known/oauth-authorization-server") {
-    return jsonResponse({
-      issuer: ISSUER,
-      authorization_endpoint: `${ISSUER}/oauth/authorize`,
-      token_endpoint: `${ISSUER}/oauth/token`,
-      registration_endpoint: `${ISSUER}/oauth/register`,
-      response_types_supported: ["code"],
-      grant_types_supported: ["authorization_code", "refresh_token"],
-      code_challenge_methods_supported: ["S256"],
-      token_endpoint_auth_methods_supported: ["none", "client_secret_post"],
-      scopes_supported: ["mcp:read", "mcp:write", "mcp:admin"],
-    });
+  // RFC 8414 Authorization Server Metadata & OIDC Discovery alias
+  if (
+    path.startsWith("/.well-known/oauth-authorization-server") ||
+    path.startsWith("/.well-known/openid-configuration")
+  ) {
+    console.log("[oauth]", request.method, path);
+    return jsonResponse(authServerMetadata());
   }
 
-  // RFC 7591 Dynamic Client Registration (stateless)
+  // RFC 7591 Dynamic Client Registration (stateless, supports public & confidential clients)
   if (path === "/oauth/register" && request.method === "POST") {
     let body: any = {};
     try {
@@ -198,20 +215,28 @@ export async function handleOAuthRoutes(request: Request, env: Env): Promise<Res
       return jsonResponse({ error: "invalid_redirect_uri", error_description: "redirect_uris is required" }, 400);
     }
     const clientName = typeof body.client_name === "string" ? body.client_name.slice(0, 80) : "MCP Client";
-    const clientId = `lokha_dcr_${base64UrlEncode(
-      new TextEncoder().encode(JSON.stringify({ n: clientName, r: redirectUris[0] }))
-    )}`;
-    return jsonResponse(
-      {
-        client_id: clientId,
-        client_name: clientName,
-        redirect_uris: redirectUris,
-        grant_types: ["authorization_code", "refresh_token"],
-        response_types: ["code"],
-        token_endpoint_auth_method: "none",
-      },
-      201
-    );
+    const authMethod =
+      typeof body.token_endpoint_auth_method === "string" &&
+      ["none", "client_secret_post", "client_secret_basic"].includes(body.token_endpoint_auth_method)
+        ? body.token_endpoint_auth_method
+        : "none";
+    const clientId = `lokha_dcr_${randomHex(12)}`;
+    const now = Math.floor(Date.now() / 1000);
+    const resp: Record<string, unknown> = {
+      client_id: clientId,
+      client_id_issued_at: now,
+      client_name: clientName,
+      redirect_uris: redirectUris,
+      grant_types: Array.isArray(body.grant_types) && body.grant_types.length ? body.grant_types : ["authorization_code", "refresh_token"],
+      response_types: Array.isArray(body.response_types) && body.response_types.length ? body.response_types : ["code"],
+      token_endpoint_auth_method: authMethod,
+    };
+    if (authMethod !== "none") {
+      resp.client_secret = `lokha_cs_${randomHex(16)}`;
+      resp.client_secret_expires_at = 0;
+    }
+    console.log("[oauth] DCR registered:", clientName, authMethod, redirectUris);
+    return jsonResponse(resp, 201);
   }
 
   // OAuth 2.1 Authorize -> Redirect to GitHub OAuth
@@ -232,8 +257,14 @@ export async function handleOAuthRoutes(request: Request, env: Env): Promise<Res
     const clientState = url.searchParams.get("state") || "";
     const codeChallenge = url.searchParams.get("code_challenge") || "";
     const codeChallengeMethod = url.searchParams.get("code_challenge_method") || "S256";
+    console.log("[oauth] authorize redirect_uri:", redirectUri);
 
-    if (!redirectUri || (!redirectUri.startsWith("https://") && !redirectUri.startsWith("http://localhost") && !redirectUri.startsWith("http://127.0.0.1"))) {
+    if (
+      !redirectUri ||
+      (!redirectUri.startsWith("https://") &&
+        !redirectUri.startsWith("http://localhost") &&
+        !redirectUri.startsWith("http://127.0.0.1"))
+    ) {
       return jsonResponse({ error: "invalid_request", error_description: "Valid redirect_uri is required" }, 400);
     }
 
@@ -290,6 +321,7 @@ export async function handleOAuthRoutes(request: Request, env: Env): Promise<Res
 
     const tokenJson = (await tokenRes.json().catch(() => ({}))) as any;
     if (!tokenJson.access_token) {
+      console.log("[oauth] GitHub token exchange failed:", JSON.stringify(tokenJson));
       return jsonResponse({ error: "access_denied", error_description: "GitHub OAuth token exchange failed" }, 401);
     }
 
@@ -308,6 +340,7 @@ export async function handleOAuthRoutes(request: Request, env: Env): Promise<Res
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
 
+    console.log("[oauth] GitHub callback login:", login, "allowed:", allowed.includes(login));
     if (!login || !allowed.includes(login)) {
       return jsonResponse(
         {
@@ -347,6 +380,7 @@ export async function handleOAuthRoutes(request: Request, env: Env): Promise<Res
     }
 
     const grantType = params.grant_type || "";
+    console.log("[oauth] token grant_type:", grantType);
 
     if (grantType === "authorization_code") {
       const codeData = await verifyPayload<{
