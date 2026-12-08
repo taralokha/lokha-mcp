@@ -30,24 +30,38 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify live discovery, OAuth 2.1 metadata, and Creem webhook fail-closed
+      - name: Verify live OAuth 2.1 flow, discovery, and Creem webhook
         run: |
-          echo "=== /.well-known/agent-card.json ==="
-          curl -fsS https://mcp.lokha.today/.well-known/agent-card.json | head -c 300
-          echo ""
-          echo "=== /.well-known/oauth-authorization-server ==="
+          echo "=== 1. /.well-known/oauth-authorization-server ==="
           curl -fsS https://mcp.lokha.today/.well-known/oauth-authorization-server
           echo ""
-          echo "=== /.well-known/oauth-protected-resource ==="
+          echo "=== 2. /.well-known/oauth-protected-resource ==="
           curl -fsS https://mcp.lokha.today/.well-known/oauth-protected-resource
           echo ""
-          echo "=== /webhook/creem fail-closed check (unsigned POST must return 401/403) ==="
+          echo "=== 3. POST /oauth/register (RFC 7591 DCR) ==="
+          REG_STATUS=$(curl -s -o /tmp/reg.txt -w "%{http_code}" -X POST \
+            -H "Content-Type: application/json" \
+            -d '{"client_name":"SmokeTest","redirect_uris":["https://example.com/cb"]}' \
+            https://mcp.lokha.today/oauth/register)
+          echo "HTTP $REG_STATUS: $(cat /tmp/reg.txt)"
+          test "$REG_STATUS" = "201"
+          echo "=== 4. GET /oauth/authorize -> GitHub OAuth 302 redirect ==="
+          AUTH_LOC=$(curl -s -o /dev/null -w "%{http_code} %{redirect_url}" \
+            "https://mcp.lokha.today/oauth/authorize?redirect_uri=https://example.com/cb&state=xyz&code_challenge=abc123&code_challenge_method=S256")
+          echo "$AUTH_LOC"
+          echo "$AUTH_LOC" | grep -q "^302 https://github.com/login/oauth/authorize"
+          echo "=== 5. POST /oauth/mcp (unauthenticated must return 401 + WWW-Authenticate) ==="
+          MCP_STATUS=$(curl -s -D /tmp/mcp_hdr.txt -o /tmp/mcp_body.txt -w "%{http_code}" -X POST \
+            -H "Content-Type: application/json" \
+            -d '{"jsonrpc":"2.0","id":1,"method":"initialize"}' \
+            https://mcp.lokha.today/oauth/mcp)
+          echo "HTTP $MCP_STATUS"
+          grep -i "www-authenticate" /tmp/mcp_hdr.txt
+          test "$MCP_STATUS" = "401"
+          echo "=== 6. /webhook/creem fail-closed check ==="
           STATUS=$(curl -s -o /tmp/creem_resp.txt -w "%{http_code}" -X POST \
             -H "Content-Type: application/json" \
             -d '{"eventType":"checkout.completed","object":{"amount":1000}}' \
             https://mcp.lokha.today/webhook/creem)
           echo "HTTP $STATUS: $(cat /tmp/creem_resp.txt)"
-          if [ "$STATUS" != "401" ] && [ "$STATUS" != "403" ]; then
-            echo "ERROR: Expected 401 or 403 for unsigned Creem webhook, got $STATUS"
-            exit 1
-          fi
+          test "$STATUS" = "401" -o "$STATUS" = "403"

@@ -5,6 +5,7 @@
  * - Signs short-lived state, authorization codes, access tokens, and refresh tokens with HMAC-SHA256
  *   using env.OAUTH_SIGNING_SECRET || env.AUTH_TOKEN.
  * - Authenticates owners via GitHub OAuth restricted to GITHUB_ALLOWED_USERS (default: taralokha,jith-jstrange).
+ * - Enforces RFC 9728 401 + WWW-Authenticate challenge on /oauth/mcp so MCP clients auto-trigger OAuth.
  */
 import { Env } from "./types";
 
@@ -17,17 +18,18 @@ const STATE_TTL_SEC = 600; // 10 minutes
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, Mcp-Session-Id",
 };
 
-function jsonResponse(data: unknown, status = 200): Response {
+function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
       ...CORS_HEADERS,
+      ...extraHeaders,
     },
   });
 }
@@ -127,10 +129,41 @@ export async function handleOAuthRoutes(request: Request, env: Env): Promise<Res
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
 
+  // Enforce OAuth 2.1 challenge on /oauth/mcp so MCP clients automatically run the GitHub OAuth flow
+  if (path === "/oauth/mcp") {
+    const authHeader = request.headers.get("Authorization") || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    let authorized = false;
+    if (token && token.startsWith("lokha_oauth_")) {
+      const check = await verifyOAuthAccessToken(token, env);
+      authorized = check.valid;
+    } else if (token && ((env.AUTH_TOKEN && token === env.AUTH_TOKEN.trim()) || (env.LOKHA_API_KEY && token === env.LOKHA_API_KEY.trim()))) {
+      authorized = true;
+    }
+    if (!authorized) {
+      return jsonResponse(
+        {
+          error: "unauthorized",
+          error_description: "OAuth 2.1 Bearer token required for /oauth/mcp",
+        },
+        401,
+        {
+          "WWW-Authenticate": `Bearer resource_metadata="${ISSUER}/.well-known/oauth-protected-resource"`,
+        }
+      );
+    }
+    // Authorized! Let src/index.ts forward /oauth/mcp into the MCP server handler
+    return null;
+  }
+
   // RFC 9728 Protected Resource Metadata
-  if (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp") {
+  if (
+    path === "/.well-known/oauth-protected-resource" ||
+    path === "/.well-known/oauth-protected-resource/mcp" ||
+    path === "/.well-known/oauth-protected-resource/oauth/mcp"
+  ) {
     return jsonResponse({
-      resource: `${ISSUER}/mcp`,
+      resource: `${ISSUER}/oauth/mcp`,
       authorization_servers: [ISSUER],
       bearer_methods_supported: ["header"],
       scopes_supported: ["mcp:read", "mcp:write", "mcp:admin"],
