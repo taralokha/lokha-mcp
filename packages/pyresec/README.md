@@ -1,19 +1,19 @@
-# pyresec
+# lokha-shield
 
-Zero-dependency security scanner and SHA-256 rug-pull pinner for MCP servers, `mcp.json` configs, and agent `SKILL.md` bundles. Built by [lokha.today](https://lokha.today).
+Zero-dependency security scanner and SHA-256 rug-pull pinner for MCP servers, `mcp.json` configs, and AI agent `SKILL.md` bundles. Built by [lokha.today](https://lokha.today).
 
 ## Quick start
 
 ```bash
-npx pyresec scan .
-npx pyresec scan ./mcp.json --json
+npx lokha-shield scan .
+npx lokha-shield scan ./mcp.json --json
 ```
 
 ## Pin & verify MCP tool schemas (rug-pull detection)
 
 ```bash
-npx pyresec pin tools.json --out pyresec.lock.json
-npx pyresec verify tools.json --lock pyresec.lock.json
+npx lokha-shield pin tools.json --out lokha-shield.lock.json
+npx lokha-shield verify tools.json --lock lokha-shield.lock.json
 ```
 
 ## Rules included

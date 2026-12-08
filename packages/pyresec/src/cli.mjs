@@ -6,12 +6,12 @@ const args = process.argv.slice(2);
 const cmd = args[0] || 'help';
 
 function usage() {
-  console.log(`pyresec v0.1.0 — MCP & Agent Skill Security Scanner (lokha.today)
+  console.log(`lokha-shield v0.1.0 — MCP & Agent Skill Security Scanner (lokha.today)
 
 Usage:
-  pyresec scan <file-or-dir> [--json]
-  pyresec pin <tools.json> [--out pyresec.lock.json]
-  pyresec verify <tools.json> [--lock pyresec.lock.json]
+  npx lokha-shield scan <file-or-dir> [--json]
+  npx lokha-shield pin <tools.json> [--out lokha-shield.lock.json]
+  npx lokha-shield verify <tools.json> [--lock lokha-shield.lock.json]
 
 Hosted OAuth 2.1 MCP Gateway + Runtime Firewall:
   -> https://lokha.today  |  https://www.creem.io/product/prod_3cuI8Y4zhT8i35HHwKtbgB
@@ -26,7 +26,7 @@ if (cmd === 'scan') {
   if (asJson) {
     console.log(JSON.stringify(result, null, 2));
   } else {
-    console.log(`\npyresec scan complete — Grade: ${result.summary.grade}`);
+    console.log(`\nlokha-shield scan complete — Grade: ${result.summary.grade}`);
     console.log(`Files: ${result.summary.filesScanned} | Critical: ${result.summary.critical} | High: ${result.summary.high} | Medium: ${result.summary.medium}\n`);
     for (const f of result.findings) {
       console.log(`[${f.severity}] ${f.ruleId} ${f.title}`);
@@ -44,7 +44,7 @@ if (cmd === 'scan') {
   const toolsFile = args[1];
   if (!toolsFile) { usage(); process.exit(1); }
   const outIdx = args.indexOf('--out');
-  const outFile = outIdx !== -1 ? args[outIdx + 1] : 'pyresec.lock.json';
+  const outFile = outIdx !== -1 ? args[outIdx + 1] : 'lokha-shield.lock.json';
   const raw = JSON.parse(fs.readFileSync(toolsFile, 'utf8'));
   const tools = Array.isArray(raw) ? raw : (raw.tools || []);
   const lock = pinTools(tools);
@@ -54,7 +54,7 @@ if (cmd === 'scan') {
   const toolsFile = args[1];
   if (!toolsFile) { usage(); process.exit(1); }
   const lockIdx = args.indexOf('--lock');
-  const lockFile = lockIdx !== -1 ? args[lockIdx + 1] : 'pyresec.lock.json';
+  const lockFile = lockIdx !== -1 ? args[lockIdx + 1] : 'lokha-shield.lock.json';
   const raw = JSON.parse(fs.readFileSync(toolsFile, 'utf8'));
   const tools = Array.isArray(raw) ? raw : (raw.tools || []);
   const lock = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
