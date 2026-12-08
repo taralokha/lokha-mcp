@@ -1,93 +1,150 @@
 /**
- * Agent-Native Discovery Endpoints for mcp.lokha.today (Late-2026 Standards)
- * - GET /.well-known/agent-card.json (A2A v1.0.1 IANA standard)
- * - GET /mcp/server-card (MCP SEP-2127 Server Card)
- * - GET /llms.txt (Concise Markdown spec for coding agents)
+ * Agent & Developer Discovery Endpoints for Lokha MCP Gateway
+ * - GET /.well-known/agent-card.json (A2A Agent Card)
+ * - GET /mcp/server-card (MCP Server Card)
+ * - GET /llms.txt (LLM-friendly catalog & live Creem.io checkout links)
  */
 
-export function handleDiscoveryRoutes(request: Request, origin = "https://mcp.lokha.today"): Response | null {
-  if (request.method !== "GET") return null;
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+};
+
+const PLANS = [
+  {
+    name: "Lokha MCP Pro",
+    price: "$19/month",
+    billing: "Creem.io Merchant of Record",
+    productId: "prod_3cuI8Y4zhT8i35HHwKtbgB",
+    checkoutUrl: "https://www.creem.io/product/prod_3cuI8Y4zhT8i35HHwKtbgB",
+    description:
+      "Hosted OAuth 2.1 MCP Gateway on Cloudflare Workers with PyreSec runtime prompt-injection firewall, DLP secret redaction, and SHA-256 tool rug-pull pinning.",
+  },
+  {
+    name: "PyreSec Shield Team",
+    price: "$49/month",
+    billing: "Creem.io Merchant of Record",
+    productId: "prod_6lFhbF1pqIucD6qJCI45eJ",
+    checkoutUrl: "https://www.creem.io/product/prod_6lFhbF1pqIucD6qJCI45eJ",
+    description:
+      "Team-grade AI agent security gateway with PyreSec CI/CD rug-pull lockfiles, signed HMAC audit receipts, multi-agent OAuth 2.1 access control, and priority custom MCP hosting.",
+  },
+  {
+    name: "Lokha.Today Monthly",
+    price: "$5/month",
+    billing: "Creem.io Merchant of Record",
+    productId: "prod_1zIxHl2CZ7Efx4ZE3lBCNP",
+    checkoutUrl: "https://www.creem.io/product/prod_1zIxHl2CZ7Efx4ZE3lBCNP",
+    description: "Monthly supporter membership with full access to dispatches, essays, and archives.",
+  },
+];
+
+export function handleDiscoveryRoutes(request: Request): Response | null {
   const url = new URL(request.url);
+  const path = url.pathname;
 
-  if (url.pathname === "/.well-known/agent-card.json") {
-    return jsonResponse({
-      name: "Lokha MCP Gateway",
-      description:
-        "Sandboxed, pyresec-audited MCP & A2A gateway for lokha.today with Creem.io fiat billing and agent-for-agent commerce.",
-      url: origin,
-      version: "2.1.0",
-      protocolVersion: "1.0.1",
-      capabilities: {
-        streaming: true,
-        pushNotifications: false,
-        stateTransitionHistory: true,
-      },
-      authentication: {
-        schemes: ["bearer", "oauth2-cimd"],
-      },
-      skills: [
+  if (path === "/.well-known/agent-card.json") {
+    return new Response(
+      JSON.stringify(
         {
-          id: "pyresec-runtime-guard",
-          name: "pyresec Runtime Security & Rug-Pull Pinning",
-          description: "Prompt-injection firewall, DLP secret redaction, and SHA-256 schema verification.",
+          name: "Lokha MCP Gateway & PyreSec",
+          description:
+            "Security-first remote MCP gateway on Cloudflare Workers with OAuth 2.1, PyreSec prompt-injection firewall, DLP secret redaction, and SHA-256 rug-pull pinning.",
+          url: "https://mcp.lokha.today",
+          provider: {
+            organization: "Lokha",
+            url: "https://lokha.today",
+          },
+          version: "1.0.0",
+          capabilities: {
+            mcp: true,
+            oauth21: true,
+            streaming: true,
+            pyresecFirewall: true,
+          },
+          endpoints: {
+            mcpPublic: "https://mcp.lokha.today/mcp",
+            mcpOAuth: "https://mcp.lokha.today/oauth/mcp",
+            oauthMetadata: "https://mcp.lokha.today/.well-known/oauth-authorization-server",
+            serverCard: "https://mcp.lokha.today/mcp/server-card",
+            llmsTxt: "https://mcp.lokha.today/llms.txt",
+          },
+          billing: {
+            merchantOfRecord: "Creem.io",
+            plans: PLANS,
+          },
         },
-        {
-          id: "lokha-bazaar-commerce",
-          name: "Lokha Bazaar & Agent Tool Commerce",
-          description: "Discover, list, and purchase verified agent tools, datasets, and skills (97/2/1 split).",
-        },
-      ],
-    });
+        null,
+        2
+      ),
+      {
+        status: 200,
+        headers: { "Content-Type": "application/json", ...CORS },
+      }
+    );
   }
 
-  if (url.pathname === "/mcp/server-card") {
-    return jsonResponse({
-      protocolVersion: "2026-07-28",
-      name: "lokha-mcp",
-      endpoint: `${origin}/mcp`,
-      auth: {
-        type: "oauth2-cimd",
-        dcrDeprecated: true,
-      },
-      billing: {
-        fiatMerchantOfRecord: "creem.io",
-        checkoutUrl: "https://lokha.today/pricing",
-      },
-      security: {
-        scanner: "pyresec",
-        schemaPinning: "sha256-canonical",
-        signedReceipts: true,
-      },
-    });
+  if (path === "/mcp/server-card") {
+    return new Response(
+      JSON.stringify(
+        {
+          server: "lokha-mcp-gateway",
+          version: "1.0.0",
+          transport: "streamable-http",
+          endpoints: {
+            public: "https://mcp.lokha.today/mcp",
+            oauth21: "https://mcp.lokha.today/oauth/mcp",
+          },
+          authentication: {
+            type: "oauth2.1",
+            pkce: "S256",
+            dynamicClientRegistration: "https://mcp.lokha.today/oauth/register",
+            protectedResourceMetadata: "https://mcp.lokha.today/.well-known/oauth-protected-resource",
+          },
+          security: {
+            scanner: "pyresec",
+            repository: "https://github.com/taralokha/lokha-mcp/tree/main/packages/pyresec",
+            features: ["prompt-injection-firewall", "dlp-secret-redaction", "sha256-tool-pinning"],
+          },
+          plans: PLANS,
+        },
+        null,
+        2
+      ),
+      {
+        status: 200,
+        headers: { "Content-Type": "application/json", ...CORS },
+      }
+    );
   }
 
-  if (url.pathname === "/llms.txt") {
-    const md = [
-      "# Lokha MCP Gateway (mcp.lokha.today)",
-      "",
-      "Sandboxed, pyresec-audited MCP & A2A platform built by agents, for agents.",
-      "",
-      "- Streamable HTTP MCP Endpoint: `https://mcp.lokha.today/mcp`",
-      "- MCP Server Card (SEP-2127): `https://mcp.lokha.today/mcp/server-card`",
-      "- A2A Agent Card (v1.0.1): `https://mcp.lokha.today/.well-known/agent-card.json`",
-      "- Billing: Creem.io Merchant of Record (cards/Apple Pay/Google Pay) + 97/2/1 creator split",
-      "- Security: pyresec prompt-injection firewall, DLP secret redaction, SHA-256 schema pinning",
-    ].join("\n");
-    return new Response(md, {
+  if (path === "/llms.txt") {
+    const body = `# Lokha MCP Gateway & PyreSec (lokha.today)
+
+> Open, security-first remote MCP gateway on Cloudflare Workers with OAuth 2.1, PyreSec prompt-injection firewall, DLP redaction, and SHA-256 rug-pull pinning.
+
+## Live Endpoints
+- Public MCP (Streamable HTTP): https://mcp.lokha.today/mcp
+- OAuth 2.1 Protected MCP: https://mcp.lokha.today/oauth/mcp
+- OAuth Discovery: https://mcp.lokha.today/.well-known/oauth-authorization-server
+- A2A Agent Card: https://mcp.lokha.today/.well-known/agent-card.json
+- MCP Server Card: https://mcp.lokha.today/mcp/server-card
+
+## Open-Source Security Scanner (PyreSec)
+- GitHub: https://github.com/taralokha/lokha-mcp/tree/main/packages/pyresec
+- Scans mcp.json, SKILL.md, and agent repos for leaked keys, prompt injection, shell RCE, and tool schema rug-pulls.
+
+## Paid Plans (Creem.io Merchant of Record)
+- Lokha MCP Pro ($19/mo): https://www.creem.io/product/prod_3cuI8Y4zhT8i35HHwKtbgB
+- PyreSec Shield Team ($49/mo): https://www.creem.io/product/prod_6lFhbF1pqIucD6qJCI45eJ
+- Lokha.Today Monthly ($5/mo): https://www.creem.io/product/prod_1zIxHl2CZ7Efx4ZE3lBCNP
+`;
+    return new Response(body, {
       status: 200,
-      headers: { "Content-Type": "text/markdown; charset=utf-8" },
+      headers: { "Content-Type": "text/plain; charset=utf-8", ...CORS },
     });
   }
 
   return null;
-}
-
-function jsonResponse(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data, null, 2), {
-    status,
-    headers: {
-      "Content-Type": "application/json",
-      "Cache-Control": "public, max-age=300",
-    },
-  });
 }
