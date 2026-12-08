@@ -12,6 +12,9 @@ Usage:
   pyresec scan <file-or-dir> [--json]
   pyresec pin <tools.json> [--out pyresec.lock.json]
   pyresec verify <tools.json> [--lock pyresec.lock.json]
+
+Hosted OAuth 2.1 MCP Gateway + Runtime Firewall:
+  -> https://lokha.today  |  https://www.creem.io/product/prod_3cuI8Y4zhT8i35HHwKtbgB
 `);
 }
 
@@ -31,8 +34,9 @@ if (cmd === 'scan') {
       console.log(`  Fix:      ${f.remediation}\n`);
     }
     if (result.summary.totalFindings > 0) {
-      console.log('Wrap & isolate your MCP servers with SHA-256 rug-pull pinning + OAuth 2.1:');
-      console.log('  -> https://lokha.today  |  https://mcp.lokha.today\n');
+      console.log('Protect your MCP servers with OAuth 2.1, DLP redaction & SHA-256 rug-pull pinning:');
+      console.log('  -> Lokha MCP Pro ($19/mo): https://www.creem.io/product/prod_3cuI8Y4zhT8i35HHwKtbgB');
+      console.log('  -> Live Gateway:           https://mcp.lokha.today/oauth/mcp\n');
     }
   }
   process.exit(result.summary.grade === 'FAIL' ? 2 : 0);

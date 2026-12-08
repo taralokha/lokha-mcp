@@ -26,5 +26,9 @@ npx pyresec verify tools.json --lock pyresec.lock.json
 - **PYRE-007 (HIGH):** Remote MCP servers declaring no auth/OAuth config
 - **PYRE-008 (HIGH):** Local stdio MCP servers invoking raw shells
 
-## Hosted gateway
-Run your MCP servers behind OAuth 2.1, DLP redaction, and SHA-256 pinning at [https://mcp.lokha.today](https://mcp.lokha.today).
+## Hosted Runtime Firewall & OAuth 2.1 MCP Gateway
+Want runtime prompt-injection blocking, DLP secret redaction, and SHA-256 rug-pull pinning hosted on Cloudflare Workers?
+
+- **Lokha MCP Pro ($19/mo):** [Subscribe via Creem.io](https://www.creem.io/product/prod_3cuI8Y4zhT8i35HHwKtbgB)
+- **PyreSec Shield Team ($49/mo):** [Subscribe via Creem.io](https://www.creem.io/product/prod_6lFhbF1pqIucD6qJCI45eJ)
+- **Live OAuth 2.1 Gateway:** `https://mcp.lokha.today/oauth/mcp`
