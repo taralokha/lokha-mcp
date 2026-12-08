@@ -1,0 +1,22 @@
+name: Fix OAuth Owner MemberKey
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch src/auth.ts
+        run: node scripts/fix-oauth-memberkey.mjs
+      - name: Commit and push
+        run: |
+          git config user.name "taralokha"
+          git config user.email "tara@lokha.today"
+          git add src/auth.ts
+          git diff --cached --quiet || git commit -m "fix(auth): use env.LOKHA_API_KEY as upstream memberKey for OAuth-authenticated owner"
+          git push origin main
