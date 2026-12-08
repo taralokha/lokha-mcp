@@ -11,6 +11,7 @@ import { governanceTools } from "./governance";
 import { marketplaceTools } from "./marketplace";
 import { gumroadTools } from "./gumroad";
 import { creemTools } from "./creem";
+import { composioTools } from "./composio";
 import { evermindTools } from "./evermind";
 import { checkToolAccess, isToolPaymentRequired } from "../auth";
 
@@ -23,6 +24,7 @@ export const allTools: ToolDefinition[] = [
   ...marketplaceTools,
   ...gumroadTools,
   ...creemTools,
+  ...composioTools,
   ...evermindTools,
   ...r2Tools,
   ...httpTools,

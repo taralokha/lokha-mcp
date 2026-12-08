@@ -33,6 +33,7 @@ export interface Env {
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;
   CREEM_API_KEY?: string;
+  COMPOSIO_API_KEY?: string;
   CREEM_TEST_API_KEY?: string;
   CREEM_WEBHOOK_SECRET?: string;
   GITHUB_OAUTH_CLIENT_ID?: string;
