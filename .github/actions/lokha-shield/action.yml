@@ -1,0 +1,22 @@
+name: 'Lokha Shield MCP Security Scanner'
+description: 'Zero-dependency security scanner for MCP servers, mcp.json configs, and AI agent SKILL.md bundles'
+inputs:
+  path:
+    description: 'File or directory to scan'
+    required: false
+    default: '.'
+  sarif-file:
+    description: 'Optional output path for SARIF 2.1.0 report'
+    required: false
+    default: ''
+runs:
+  using: 'composite'
+  steps:
+    - name: Run lokha-shield
+      shell: bash
+      run: |
+        if [ -n "${{ inputs.sarif-file }}" ]; then
+          npx --yes lokha-shield@latest scan "${{ inputs.path }}" --sarif --out "${{ inputs.sarif-file }}"
+        else
+          npx --yes lokha-shield@latest scan "${{ inputs.path }}"
+        fi

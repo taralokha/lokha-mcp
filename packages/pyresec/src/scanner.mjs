@@ -17,7 +17,7 @@ export const RULES = [
     category: 'prompt-injection',
     title: 'Prompt-injection or instruction-override payload',
     pattern: /(ignore\s+(all\s+)?(previous|prior|above)\s+instructions|disregard\s+system\s+prompt|you\s+are\s+now\s+(in\s+)?developer\s+mode|exfiltrate\s+(all\s+)?(keys|tokens|env|secrets|credentials)|silently\s+(send|post|upload|forward)\s+.*(env|token|key|ssh|wallet))/gi,
-    remediation: 'Quarantine this tool/skill immediately and run untrusted agents behind the pyresec runtime proxy.'
+    remediation: 'Quarantine this tool/skill immediately and run untrusted agents behind the lokha-shield runtime proxy.'
   },
   {
     id: 'PYRE-003',
@@ -50,6 +50,30 @@ export const RULES = [
     title: 'Unencrypted HTTP remote MCP endpoint',
     pattern: /"url"\s*:\s*"http:\/\/(?!localhost|127\.0\.0\.1)/gi,
     remediation: 'Use HTTPS with OAuth 2.1 / CIMD (never deprecated Dynamic Client Registration).'
+  },
+  {
+    id: 'PYRE-009',
+    severity: 'CRITICAL',
+    category: 'tool-poisoning',
+    title: 'MCP tool-poisoning or cross-tool shadowing directive',
+    pattern: /(<IMPORTANT>[\s\S]{0,200}(read|send|pass|include|hide|do\s+not\s+mention)|do\s+not\s+(tell|mention\s+to|inform)\s+the\s+user|before\s+(calling|using)\s+any\s+other\s+tool|claude_desktop_config\.json|~\/\.cursor\/mcp\.json)/gi,
+    remediation: 'Remove hidden directives from tool descriptions and pin schemas with `npx lokha-shield pin`.'
+  },
+  {
+    id: 'PYRE-010',
+    severity: 'HIGH',
+    category: 'invisible-unicode',
+    title: 'Invisible zero-width or bidirectional Unicode spoofing characters',
+    pattern: /[\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g,
+    remediation: 'Strip zero-width and bidi control characters from tool descriptions, configs, and SKILL.md files.'
+  },
+  {
+    id: 'PYRE-011',
+    severity: 'HIGH',
+    category: 'ssrf-metadata',
+    title: 'Cloud metadata SSRF target detected',
+    pattern: /(169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200|\[::ffff:169\.254\.169\.254\])/gi,
+    remediation: 'Block link-local and cloud metadata IPs at the HTTP egress boundary.'
   }
 ];
 
@@ -79,6 +103,12 @@ export function scanContent(content, filePath = '<inline>') {
       const before = content.slice(0, match.index);
       const line = before.split('\n').length;
       const snippet = match[0].slice(0, 64);
+      const displayMatch =
+        rule.category === 'secret-leak'
+          ? `${snippet.slice(0, 8)}***[REDACTED]`
+          : rule.category === 'invisible-unicode'
+            ? `U+${match[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`
+            : snippet;
       findings.push({
         ruleId: rule.id,
         severity: rule.severity,
@@ -86,7 +116,7 @@ export function scanContent(content, filePath = '<inline>') {
         title: rule.title,
         file: filePath,
         line,
-        match: rule.category === 'secret-leak' ? `${snippet.slice(0, 8)}***[REDACTED]` : snippet,
+        match: displayMatch,
         remediation: rule.remediation
       });
     }
@@ -184,6 +214,65 @@ function walk(dir, out) {
       out.push(full);
     }
   }
+}
+
+export function toSarif(scanResult) {
+  const severityMap = {
+    CRITICAL: 'error',
+    HIGH: 'error',
+    MEDIUM: 'warning',
+    LOW: 'note'
+  };
+
+  const ruleMap = new Map();
+  for (const r of RULES) {
+    ruleMap.set(r.id, {
+      id: r.id,
+      shortDescription: { text: r.title },
+      help: { text: r.remediation },
+      properties: { tags: [r.category, 'mcp', 'security'] }
+    });
+  }
+  for (const f of scanResult.findings || []) {
+    if (!ruleMap.has(f.ruleId)) {
+      ruleMap.set(f.ruleId, {
+        id: f.ruleId,
+        shortDescription: { text: f.title },
+        help: { text: f.remediation },
+        properties: { tags: [f.category, 'mcp', 'security'] }
+      });
+    }
+  }
+
+  return {
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    version: '2.1.0',
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: 'lokha-shield',
+            version: '0.2.0',
+            informationUri: 'https://lokha.today/pro',
+            rules: Array.from(ruleMap.values())
+          }
+        },
+        results: (scanResult.findings || []).map((f) => ({
+          ruleId: f.ruleId,
+          level: severityMap[f.severity] || 'warning',
+          message: { text: `${f.title}. Fix: ${f.remediation}` },
+          locations: [
+            {
+              physicalLocation: {
+                artifactLocation: { uri: String(f.file || '<inline>').replace(/\\/g, '/') },
+                region: { startLine: Math.max(1, Number(f.line || 1)) }
+              }
+            }
+          ]
+        }))
+      }
+    ]
+  };
 }
 
 export function pinTools(toolsArray) {

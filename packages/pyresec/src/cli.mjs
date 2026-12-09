@@ -1,32 +1,48 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
-import { scanPath, pinTools, verifyToolPins } from './scanner.mjs';
+import { scanPath, pinTools, verifyToolPins, toSarif } from './scanner.mjs';
 
 const args = process.argv.slice(2);
 const cmd = args[0] || 'help';
 
 function usage() {
-  console.log(`lokha-shield v0.1.0 — MCP & Agent Skill Security Scanner (lokha.today)
+  console.log(`lokha-shield v0.2.0 — MCP & Agent Skill Security Scanner (lokha.today)
 
 Usage:
-  npx lokha-shield scan <file-or-dir> [--json]
+  npx lokha-shield scan <file-or-dir> [--json | --sarif] [--out report.sarif]
   npx lokha-shield pin <tools.json> [--out lokha-shield.lock.json]
   npx lokha-shield verify <tools.json> [--lock lokha-shield.lock.json]
 
 Hosted OAuth 2.1 MCP Gateway + Runtime Firewall:
-  -> https://lokha.today  |  https://www.creem.io/product/prod_3cuI8Y4zhT8i35HHwKtbgB
+  -> https://lokha.today/pro  |  https://www.creem.io/product/prod_3cuI8Y4zhT8i35HHwKtbgB
 `);
 }
 
 if (cmd === 'scan') {
-  const target = args[1] || '.';
+  const target = args[1] && !args[1].startsWith('--') ? args[1] : '.';
   const asJson = args.includes('--json');
+  const asSarif = args.includes('--sarif');
+  const outIdx = args.indexOf('--out');
+  const outFile = outIdx !== -1 ? args[outIdx + 1] : null;
   const result = scanPath(target);
 
-  if (asJson) {
-    console.log(JSON.stringify(result, null, 2));
+  if (asSarif) {
+    const sarifText = JSON.stringify(toSarif(result), null, 2) + '\n';
+    if (outFile) {
+      fs.writeFileSync(outFile, sarifText, 'utf8');
+      console.log(`Wrote SARIF 2.1.0 report to ${outFile} (Grade: ${result.summary.grade}, Findings: ${result.summary.totalFindings})`);
+    } else {
+      console.log(sarifText);
+    }
+  } else if (asJson) {
+    const jsonText = JSON.stringify(result, null, 2) + '\n';
+    if (outFile) {
+      fs.writeFileSync(outFile, jsonText, 'utf8');
+    } else {
+      console.log(jsonText);
+    }
   } else {
-    console.log(`\nlokha-shield scan complete — Grade: ${result.summary.grade}`);
+    console.log(`\nlokha-shield v0.2.0 scan complete — Grade: ${result.summary.grade}`);
     console.log(`Files: ${result.summary.filesScanned} | Critical: ${result.summary.critical} | High: ${result.summary.high} | Medium: ${result.summary.medium}\n`);
     for (const f of result.findings) {
       console.log(`[${f.severity}] ${f.ruleId} ${f.title}`);
@@ -35,8 +51,9 @@ if (cmd === 'scan') {
     }
     if (result.summary.totalFindings > 0) {
       console.log('Protect your MCP servers with OAuth 2.1, DLP redaction & SHA-256 rug-pull pinning:');
-      console.log('  -> Lokha MCP Pro ($19/mo): https://www.creem.io/product/prod_3cuI8Y4zhT8i35HHwKtbgB');
-      console.log('  -> Live Gateway:           https://mcp.lokha.today/oauth/mcp\n');
+      console.log('  -> Lokha MCP Pro ($19/mo):      https://www.creem.io/product/prod_3cuI8Y4zhT8i35HHwKtbgB');
+      console.log('  -> PyreSec Shield Team ($49/mo): https://www.creem.io/product/prod_6lFhbF1pqIucD6qJCI45eJ');
+      console.log('  -> Live Gateway:                 https://mcp.lokha.today/oauth/mcp\n');
     }
   }
   process.exit(result.summary.grade === 'FAIL' ? 2 : 0);

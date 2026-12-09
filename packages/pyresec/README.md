@@ -1,12 +1,24 @@
 # lokha-shield
 
-Zero-dependency security scanner and SHA-256 rug-pull pinner for MCP servers, `mcp.json` configs, and AI agent `SKILL.md` bundles. Built by [lokha.today](https://lokha.today).
+Zero-dependency security scanner, SARIF 2.1.0 emitter, and SHA-256 rug-pull pinner for MCP servers, `mcp.json` configs, and AI agent `SKILL.md` bundles. Built by [lokha.today](https://lokha.today).
 
 ## Quick start
 
 ```bash
 npx lokha-shield scan .
 npx lokha-shield scan ./mcp.json --json
+npx lokha-shield scan . --sarif --out lokha-shield.sarif
+```
+
+## GitHub Actions CI Integration
+
+Drop this into `.github/workflows/mcp-security.yml` to audit every PR:
+
+```yaml
+- uses: taralokha/lokha-mcp/.github/actions/lokha-shield@main
+  with:
+    path: '.'
+    sarif-file: 'lokha-shield.sarif'
 ```
 
 ## Pin & verify MCP tool schemas (rug-pull detection)
@@ -25,6 +37,9 @@ npx lokha-shield verify tools.json --lock lokha-shield.lock.json
 - **PYRE-006 (MEDIUM):** Unencrypted HTTP remote MCP endpoints
 - **PYRE-007 (HIGH):** Remote MCP servers declaring no auth/OAuth config
 - **PYRE-008 (HIGH):** Local stdio MCP servers invoking raw shells
+- **PYRE-009 (CRITICAL):** MCP tool-poisoning & cross-tool shadowing directives
+- **PYRE-010 (HIGH):** Invisible zero-width & bidirectional Unicode spoofing
+- **PYRE-011 (HIGH):** Cloud metadata SSRF endpoints (`169.254.169.254`, `metadata.google.internal`)
 
 ## Hosted Runtime Firewall & OAuth 2.1 MCP Gateway
 Want runtime prompt-injection blocking, DLP secret redaction, and SHA-256 rug-pull pinning hosted on Cloudflare Workers?

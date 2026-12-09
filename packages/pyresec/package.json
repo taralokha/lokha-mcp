@@ -1,9 +1,9 @@
 {
   "name": "lokha-shield",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "Apache-2.0",
-  "description": "Zero-dependency security scanner and SHA-256 rug-pull pinner for MCP servers, mcp.json configs, and AI agent SKILL.md bundles. Built by lokha.today.",
+  "description": "Zero-dependency security scanner, SARIF emitter, and SHA-256 rug-pull pinner for MCP servers, mcp.json configs, and AI agent SKILL.md bundles. Built by lokha.today.",
   "homepage": "https://lokha.today",
   "repository": {
     "type": "git",
@@ -27,6 +27,8 @@
     "mcp",
     "security",
     "prompt-injection",
+    "tool-poisoning",
+    "sarif",
     "ai-agents",
     "openclaw",
     "lokha",
