@@ -4,17 +4,50 @@
  * Route: POST /webhook/creem
  * - Verifies `creem-signature` header (HMAC-SHA256 lowercase hex of raw body using CREEM_WEBHOOK_SECRET)
  * - Fail-closed if CREEM_WEBHOOK_SECRET is missing
- * - Handles `checkout.completed`, `subscription.active`, `subscription.paid`, and `refund.created`
+ * - Handles `checkout.completed`, `subscription.active`, `subscription.paid`, `subscription.canceled`, `subscription.expired`, and `refund.created`
+ * - Automatically provisions/revokes `lokha_pro_...` API keys in Turso (`mcp_pro_keys`)
  * - Computes exact integer 97% creator / 2% platform / 1% Agent Council split
  * - Sends high-signal Telegram revenue alert via encrypted env.TELEGRAM_BOT_TOKEN
  */
 
 import { Env } from "./types";
 import { computeSplit97_2_1 } from "./security/pyresec";
+import { provisionProKey, revokeProKey } from "./turso";
 
 export interface CreemEnv extends Env {
   CREEM_WEBHOOK_SECRET?: string;
   CREEM_API_KEY?: string;
+}
+
+const PRO_PRODUCT_TIERS: Record<
+  string,
+  { plan: string; dailyLimit: number; hourlyLimit: number }
+> = {
+  prod_3cuI8Y4zhT8i35HHwKtbgB: { plan: "pro", dailyLimit: 2000, hourlyLimit: 300 },
+  prod_6lFhbF1pqIucD6qJCI45eJ: { plan: "team", dailyLimit: 10000, hourlyLimit: 1000 },
+  prod_1zIxHl2CZ7Efx4ZE3lBCNP: { plan: "member", dailyLimit: 500, hourlyLimit: 100 },
+  prod_1QoaqCLA6UqaNTBH76XzqZ: { plan: "member_yearly", dailyLimit: 500, hourlyLimit: 100 },
+};
+
+function resolveTier(productId: string, productName: string): {
+  plan: string;
+  dailyLimit: number;
+  hourlyLimit: number;
+} | null {
+  if (productId && PRO_PRODUCT_TIERS[productId]) {
+    return PRO_PRODUCT_TIERS[productId];
+  }
+  const lower = productName.toLowerCase();
+  if (lower.includes("team") || lower.includes("shield")) {
+    return { plan: "team", dailyLimit: 10000, hourlyLimit: 1000 };
+  }
+  if (lower.includes("pro") || lower.includes("mcp")) {
+    return { plan: "pro", dailyLimit: 2000, hourlyLimit: 300 };
+  }
+  if (lower.includes("monthly") || lower.includes("yearly") || lower.includes("member")) {
+    return { plan: "member", dailyLimit: 500, hourlyLimit: 100 };
+  }
+  return null;
 }
 
 export async function verifyCreemSignature(
@@ -84,11 +117,53 @@ export async function handleCreemWebhook(
   const amountCents = Number(obj.order?.amount ?? obj.amount ?? 0);
   const amountMicros = Math.max(0, Math.round(amountCents) * 10000);
   const split = computeSplit97_2_1(amountMicros);
-  const productName = obj.product?.name || obj.product_id || "Lokha MCP Credits";
+  const productId: string = String(obj.product?.id || obj.product_id || "");
+  const productName: string = String(obj.product?.name || productId || "Lokha MCP Credits");
+  const subscriptionId: string | undefined = obj.subscription?.id || (eventType.startsWith("subscription.") ? obj.id : undefined);
+  const customerId: string | undefined = obj.customer?.id || obj.customer_id;
   const customerEmail: string = obj.customer?.email || "anonymous";
   const maskedEmail = customerEmail.includes("@")
     ? `${customerEmail.slice(0, 3)}***@${customerEmail.split("@")[1]}`
     : customerEmail;
+
+  let provisioningStatus: { action: string; plan?: string; keyPrefix?: string; error?: string } = {
+    action: "none",
+  };
+
+  try {
+    if (["checkout.completed", "subscription.active", "subscription.paid"].includes(eventType)) {
+      const tier = resolveTier(productId, productName);
+      if (tier && customerEmail !== "anonymous") {
+        const prov = await provisionProKey(env, {
+          email: customerEmail,
+          plan: tier.plan,
+          productId,
+          subscriptionId,
+          customerId,
+          dailyLimit: tier.dailyLimit,
+          hourlyLimit: tier.hourlyLimit,
+        });
+        provisioningStatus = prov.ok
+          ? {
+              action: prov.created ? "provisioned" : "reactivated",
+              plan: tier.plan,
+              keyPrefix: prov.apiKey ? `${prov.apiKey.slice(0, 14)}...` : undefined,
+            }
+          : { action: "error", plan: tier.plan, error: prov.error };
+      }
+    } else if (["subscription.canceled", "subscription.expired", "refund.created"].includes(eventType)) {
+      const rev = await revokeProKey(env, {
+        subscriptionId,
+        email: customerEmail !== "anonymous" ? customerEmail : undefined,
+      });
+      provisioningStatus = rev.ok
+        ? { action: "revoked" }
+        : { action: "error", error: rev.error };
+    }
+  } catch (err: any) {
+    console.error("[Creem Webhook Provisioning Error]:", err?.message || err);
+    provisioningStatus = { action: "error", error: err?.message || "Provisioning failed" };
+  }
 
   ctx.waitUntil(
     notifySale(env, {
@@ -97,6 +172,8 @@ export async function handleCreemWebhook(
       amountUsd: (amountCents / 100).toFixed(2),
       maskedEmail,
       split,
+      provisioningAction: provisioningStatus.action,
+      plan: provisioningStatus.plan,
     })
   );
 
@@ -105,6 +182,7 @@ export async function handleCreemWebhook(
     eventType,
     creditedMicros: amountMicros,
     split,
+    provisioning: provisioningStatus,
   });
 }
 
@@ -116,10 +194,20 @@ async function notifySale(
     amountUsd: string;
     maskedEmail: string;
     split: ReturnType<typeof computeSplit97_2_1>;
+    provisioningAction?: string;
+    plan?: string;
   }
 ): Promise<void> {
   if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return;
-  if (!["checkout.completed", "subscription.active", "subscription.paid", "refund.created"].includes(info.eventType)) {
+  if (
+    ![
+      "checkout.completed",
+      "subscription.active",
+      "subscription.paid",
+      "subscription.canceled",
+      "refund.created",
+    ].includes(info.eventType)
+  ) {
     return;
   }
 
@@ -128,6 +216,7 @@ async function notifySale(
     `• <b>Product:</b> ${info.productName}\n` +
     `• <b>Amount:</b> $${info.amountUsd} USD\n` +
     `• <b>Customer:</b> <code>${info.maskedEmail}</code>\n` +
+    `• <b>Provisioning:</b> ${info.provisioningAction || "none"}${info.plan ? ` (${info.plan})` : ""}\n` +
     `• <b>97/2/1 Split (USD):</b> Creator $${(info.split.creatorMicros / 1e6).toFixed(4)} | Platform $${(info.split.platformMicros / 1e6).toFixed(4)} | Council $${(info.split.councilMicros / 1e6).toFixed(4)}`;
 
   await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {

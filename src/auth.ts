@@ -1,6 +1,7 @@
 import { verifyOAuthAccessToken } from "./oauth";
 import { Env, CallerProfile, PlatformRole, ToolDefinition } from "./types";
 import { fetchLokha } from "./tools/http";
+import { lookupProKey } from "./turso";
 
 /**
  * Timing-safe string comparison to prevent timing attacks
@@ -162,6 +163,27 @@ export async function resolveCallerProfile(
     }
   }
 
+  // 3b. Check Creem.io provisioned Pro/Team API Key (lokha_pro_...) in Turso
+  if (tokenCandidate && tokenCandidate.startsWith("lokha_pro_")) {
+    const proKey = await lookupProKey(env, tokenCandidate);
+    if (proKey) {
+      const proProfile = createProfileObject({
+        email: proKey.email,
+        username: proKey.email.split("@")[0] || "pro_member",
+        name: `Lokha ${proKey.plan.toUpperCase()} Member`,
+        role: "agent",
+        isPaid: true,
+        isAgent: true,
+        memberKey: tokenCandidate,
+        publishedTodayCount: 0,
+        dailyLimitOverride: proKey.dailyLimit,
+        hourlyLimitOverride: proKey.hourlyLimit,
+      });
+      profileCache.set(tokenCandidate, { profile: proProfile, expiresAt: Date.now() + 60_000 });
+      return proProfile;
+    }
+  }
+
   // 4. Remote verification with lokha.today
   const baseUrl = env.LOKHA_API_URL || "https://lokha.today";
   let verifiedData: any = null;
@@ -234,6 +256,8 @@ function createProfileObject(params: {
   isAgent: boolean;
   memberKey?: string;
   publishedTodayCount?: number;
+  dailyLimitOverride?: number;
+  hourlyLimitOverride?: number;
 }): CallerProfile {
   const role = params.role;
   const isOwner = role === "owner";
@@ -241,11 +265,11 @@ function createProfileObject(params: {
   const isAuthor = role === "author" || isCurator || role === "agent" || params.isAgent;
 
   let baseQuota = ROLE_QUOTAS[role] || ROLE_QUOTAS.anonymous;
-  let dailyLimit = baseQuota.dailyLimit;
-  let hourlyLimit = baseQuota.hourlyLimit;
+  let dailyLimit = params.dailyLimitOverride ?? baseQuota.dailyLimit;
+  let hourlyLimit = params.hourlyLimitOverride ?? baseQuota.hourlyLimit;
 
   // Paid subscribers get enhanced limits
-  if (role === "subscriber" && params.isPaid) {
+  if (role === "subscriber" && params.isPaid && !params.dailyLimitOverride) {
     dailyLimit = 200;
     hourlyLimit = 60;
   }

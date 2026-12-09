@@ -13,6 +13,7 @@ import { gumroadTools } from "./gumroad";
 import { creemTools } from "./creem";
 import { composioTools } from "./composio";
 import { evermindTools } from "./evermind";
+import { tursoTools } from "./turso";
 import { checkToolAccess, isToolPaymentRequired } from "../auth";
 
 export const allTools: ToolDefinition[] = [
@@ -26,6 +27,7 @@ export const allTools: ToolDefinition[] = [
   ...creemTools,
   ...composioTools,
   ...evermindTools,
+  ...tursoTools,
   ...r2Tools,
   ...httpTools,
   ...upstreamMcpTools,
