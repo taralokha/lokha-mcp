@@ -6,6 +6,7 @@
  * - Fail-closed if CREEM_WEBHOOK_SECRET is missing
  * - Handles `checkout.completed`, `subscription.active`, `subscription.paid`, `subscription.canceled`, `subscription.expired`, and `refund.created`
  * - Automatically provisions/revokes `lokha_pro_...` API keys in Turso (`mcp_pro_keys`)
+ * - Automatically emails the new `lokha_pro_...` key to the customer via lokha.today Resend service binding
  * - Computes exact integer 97% creator / 2% platform / 1% Agent Council split
  * - Sends high-signal Telegram revenue alert via encrypted env.TELEGRAM_BOT_TOKEN
  */
@@ -13,6 +14,7 @@
 import { Env } from "./types";
 import { computeSplit97_2_1 } from "./security/pyresec";
 import { provisionProKey, revokeProKey } from "./turso";
+import { fetchLokha } from "./tools/http";
 
 export interface CreemEnv extends Env {
   CREEM_WEBHOOK_SECRET?: string;
@@ -113,22 +115,26 @@ export async function handleCreemWebhook(
 
   const eventType: string = event.eventType || event.type || "unknown";
   const obj = event.object || event.data || {};
-  // Creem amounts are in smallest currency unit (cents); convert to micro-cents (1 cent = 10,000 micros)
   const amountCents = Number(obj.order?.amount ?? obj.amount ?? 0);
   const amountMicros = Math.max(0, Math.round(amountCents) * 10000);
   const split = computeSplit97_2_1(amountMicros);
   const productId: string = String(obj.product?.id || obj.product_id || "");
   const productName: string = String(obj.product?.name || productId || "Lokha MCP Credits");
-  const subscriptionId: string | undefined = obj.subscription?.id || (eventType.startsWith("subscription.") ? obj.id : undefined);
+  const subscriptionId: string | undefined =
+    obj.subscription?.id || (eventType.startsWith("subscription.") ? obj.id : undefined);
   const customerId: string | undefined = obj.customer?.id || obj.customer_id;
   const customerEmail: string = obj.customer?.email || "anonymous";
   const maskedEmail = customerEmail.includes("@")
     ? `${customerEmail.slice(0, 3)}***@${customerEmail.split("@")[1]}`
     : customerEmail;
 
-  let provisioningStatus: { action: string; plan?: string; keyPrefix?: string; error?: string } = {
-    action: "none",
-  };
+  let provisioningStatus: {
+    action: string;
+    plan?: string;
+    keyPrefix?: string;
+    emailQueued?: boolean;
+    error?: string;
+  } = { action: "none" };
 
   try {
     if (["checkout.completed", "subscription.active", "subscription.paid"].includes(eventType)) {
@@ -143,13 +149,29 @@ export async function handleCreemWebhook(
           dailyLimit: tier.dailyLimit,
           hourlyLimit: tier.hourlyLimit,
         });
-        provisioningStatus = prov.ok
-          ? {
-              action: prov.created ? "provisioned" : "reactivated",
-              plan: tier.plan,
-              keyPrefix: prov.apiKey ? `${prov.apiKey.slice(0, 14)}...` : undefined,
-            }
-          : { action: "error", plan: tier.plan, error: prov.error };
+        if (prov.ok && prov.apiKey) {
+          const shouldEmail = Boolean(prov.created || eventType === "checkout.completed");
+          if (shouldEmail) {
+            ctx.waitUntil(
+              sendProWelcomeEmail(env, {
+                email: customerEmail,
+                apiKey: prov.apiKey,
+                plan: tier.plan,
+                productName,
+                dailyLimit: tier.dailyLimit,
+                hourlyLimit: tier.hourlyLimit,
+              })
+            );
+          }
+          provisioningStatus = {
+            action: prov.created ? "provisioned" : "reactivated",
+            plan: tier.plan,
+            keyPrefix: `${prov.apiKey.slice(0, 14)}...`,
+            emailQueued: shouldEmail,
+          };
+        } else {
+          provisioningStatus = { action: "error", plan: tier.plan, error: prov.error };
+        }
       }
     } else if (["subscription.canceled", "subscription.expired", "refund.created"].includes(eventType)) {
       const rev = await revokeProKey(env, {
@@ -184,6 +206,38 @@ export async function handleCreemWebhook(
     split,
     provisioning: provisioningStatus,
   });
+}
+
+async function sendProWelcomeEmail(
+  env: CreemEnv,
+  info: {
+    email: string;
+    apiKey: string;
+    plan: string;
+    productName: string;
+    dailyLimit: number;
+    hourlyLimit: number;
+  }
+): Promise<void> {
+  if (!env.LOKHA_API_KEY) {
+    console.warn("[Creem Welcome Email] Missing LOKHA_API_KEY for internal dispatch");
+    return;
+  }
+  const baseUrl = env.LOKHA_API_URL || "https://lokha.today";
+  await fetchLokha(env, `${baseUrl}/api/internal/send-pro-welcome`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.LOKHA_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(info),
+  })
+    .then(async (res) => {
+      if (!res.ok) {
+        console.warn("[Creem Welcome Email Error]:", res.status, await res.text().catch(() => ""));
+      }
+    })
+    .catch((err: any) => console.warn("[Creem Welcome Email Network Error]:", err?.message || err));
 }
 
 async function notifySale(
