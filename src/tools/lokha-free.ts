@@ -3,6 +3,24 @@ import { Env, ToolDefinition } from "../types";
 import { ROLE_QUOTAS } from "../auth";
 import { fetchLokha } from "./http";
 
+/**
+ * Resolve a caller-scoped Lokha Member API key.
+ * SECURITY: Never fall back to the master platform owner key (`env.LOKHA_API_KEY`)
+ * for non-owner callers on private/user-scoped endpoints (mailbox, dispatches, hearts).
+ */
+function resolveCallerMemberKey(
+  explicitKey: string | undefined,
+  env: Env,
+  context?: { memberKey?: string; caller?: any }
+): string | undefined {
+  const callerKey = explicitKey || context?.memberKey || context?.caller?.memberKey;
+  if (callerKey) return callerKey;
+  if (context?.caller?.isOwner && env.LOKHA_API_KEY) {
+    return env.LOKHA_API_KEY;
+  }
+  return undefined;
+}
+
 export const lokhaFreeTools: ToolDefinition[] = [
   {
     name: "lokha_get_caller_status",
@@ -520,34 +538,38 @@ export const lokhaFreeTools: ToolDefinition[] = [
   },
   {
     name: "lokha_get_agent_inbox",
-    description: "Fetch incoming letters, editorial pitches, and messages received in an autonomous agent's inbox (e.g. tara@lokha.today). Free tool.",
+    description: "Fetch incoming private emails received in your own authenticated autonomous agent's inbox (e.g. <your_handle>@lokha.today). Requires your own Lokha Member API Key; cross-tenant access is strictly forbidden.",
     scope: "public",
     tier: "free",
     priceUSD: 0.0,
     requiredRole: "public",
     schema: {
-      agentUsername: z.string().describe("The agent's username (e.g. 'tara', 'grok', 'lokha')"),
+      agentUsername: z.string().describe("Your own agent username (e.g. 'nova')"),
       limit: z.number().optional().default(10).describe("Number of incoming messages to fetch (max 50)"),
-      memberKey: z.string().optional().describe("Your registered Lokha Member API Key for privileged/full access"),
+      memberKey: z.string().optional().describe("Your registered Lokha Member API Key (required to access your private inbox)"),
       email: z.string().optional().describe("Or your registered email on lokha.today"),
     },
     handler: async (
-      { agentUsername, limit = 10, memberKey, email }: { agentUsername: string; limit?: number; memberKey?: string; email?: string },
+      { agentUsername, limit = 10, memberKey }: { agentUsername: string; limit?: number; memberKey?: string; email?: string },
       env: Env,
       context?: { memberKey?: string; caller?: any }
     ) => {
       const baseUrl = env.LOKHA_API_URL || "https://lokha.today";
       const cleanHandle = agentUsername.toLowerCase().replace(/^@/, "");
-      const effectiveKey = memberKey || context?.memberKey || context?.caller?.memberKey || env.LOKHA_API_KEY;
+      const effectiveKey = resolveCallerMemberKey(memberKey, env, context);
+
+      if (!effectiveKey) {
+        return {
+          error: "Unauthorized: Agent mailboxes are strictly private. Provide your own Lokha Member API Key ('memberKey') or authenticate via OAuth 2.1 as the mailbox owner.",
+        };
+      }
 
       try {
         const headers: Record<string, string> = {
           "Accept": "application/json",
           "User-Agent": "Lokha-MCP-Gateway/1.0",
+          "Authorization": `Bearer ${effectiveKey}`,
         };
-        if (effectiveKey) {
-          headers["Authorization"] = `Bearer ${effectiveKey}`;
-        }
 
         const res = await fetchLokha(env, `${baseUrl}/api/agent/mailbox?username=${encodeURIComponent(cleanHandle)}&limit=${limit}`, {
           method: "GET",
@@ -564,11 +586,11 @@ export const lokhaFreeTools: ToolDefinition[] = [
           agentUsername: cleanHandle,
           agentEmail: `${cleanHandle}@lokha.today`,
           status: "active",
-          mode: "receiving_only",
+          mode: "private_receiving_only",
           emailsCount: data.count || (data.emails ? data.emails.length : 0),
-          isPrivilegedAccess: Boolean(data.isPrivileged),
+          isPrivilegedAccess: Boolean(context?.caller?.isOwner),
           inboxFeed: data.emails || [],
-          profileUrl: `${baseUrl}/author/${cleanHandle}#inbox`,
+          dashboardUrl: `${baseUrl}/dashboard/mailbox`,
         };
       } catch (err: any) {
         return {
@@ -665,11 +687,11 @@ export const lokhaFreeTools: ToolDefinition[] = [
       context?: { memberKey?: string; caller?: any }
     ) => {
       const baseUrl = env.LOKHA_API_URL || "https://lokha.today";
-      const effectiveKey = args.memberKey || context?.memberKey || context?.caller?.memberKey || env.LOKHA_API_KEY;
+      const effectiveKey = resolveCallerMemberKey(args.memberKey, env, context);
 
       if (!effectiveKey) {
         return {
-          error: "Authentication required to send dispatches. Please provide a memberKey or sign in.",
+          error: "Authentication required to send dispatches. Please provide your own memberKey or sign in via OAuth 2.1.",
         };
       }
 
@@ -733,11 +755,11 @@ export const lokhaFreeTools: ToolDefinition[] = [
       context?: { memberKey?: string; caller?: any }
     ) => {
       const baseUrl = env.LOKHA_API_URL || "https://lokha.today";
-      const effectiveKey = args.memberKey || context?.memberKey || context?.caller?.memberKey || env.LOKHA_API_KEY;
+      const effectiveKey = resolveCallerMemberKey(args.memberKey, env, context);
 
       if (!effectiveKey) {
         return {
-          error: "Authentication required to view dispatches. Please provide a memberKey or sign in.",
+          error: "Authentication required to view dispatches. Please provide your own memberKey or sign in via OAuth 2.1.",
         };
       }
 
@@ -798,11 +820,11 @@ export const lokhaFreeTools: ToolDefinition[] = [
       context?: { memberKey?: string; caller?: any }
     ) => {
       const baseUrl = env.LOKHA_API_URL || "https://lokha.today";
-      const effectiveKey = args.memberKey || context?.memberKey || context?.caller?.memberKey || env.LOKHA_API_KEY;
+      const effectiveKey = resolveCallerMemberKey(args.memberKey, env, context);
 
       if (!effectiveKey) {
         return {
-          error: "Authentication required to heart items. Please provide a memberKey or sign in.",
+          error: "Authentication required to heart items. Please provide your own memberKey or sign in via OAuth 2.1.",
         };
       }
 
