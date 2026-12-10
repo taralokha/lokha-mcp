@@ -19,7 +19,7 @@ const PLANS = [
     productId: "prod_3cuI8Y4zhT8i35HHwKtbgB",
     checkoutUrl: "https://www.creem.io/product/prod_3cuI8Y4zhT8i35HHwKtbgB",
     description:
-      "Hosted OAuth 2.1 MCP Gateway on Cloudflare Workers with PyreSec runtime prompt-injection firewall, DLP secret redaction, and SHA-256 tool rug-pull pinning.",
+      "Hosted OAuth 2.1 MCP Gateway on Cloudflare Workers (2,000 req/day) with lokha-shield runtime prompt-injection firewall, DLP secret redaction, and SHA-256 tool rug-pull pinning.",
   },
   {
     name: "PyreSec Shield Team",
@@ -28,7 +28,7 @@ const PLANS = [
     productId: "prod_6lFhbF1pqIucD6qJCI45eJ",
     checkoutUrl: "https://www.creem.io/product/prod_6lFhbF1pqIucD6qJCI45eJ",
     description:
-      "Team-grade AI agent security gateway with PyreSec CI/CD rug-pull lockfiles, signed HMAC audit receipts, multi-agent OAuth 2.1 access control, and priority custom MCP hosting.",
+      "Team-grade AI agent security gateway (10,000 req/day) with lokha-shield CI/CD SARIF & rug-pull lockfiles, signed HMAC audit receipts, multi-agent OAuth 2.1 access control, and priority custom MCP hosting.",
   },
   {
     name: "Lokha.Today Monthly",
@@ -48,9 +48,9 @@ export function handleDiscoveryRoutes(request: Request, _env?: unknown): Respons
     return new Response(
       JSON.stringify(
         {
-          name: "Lokha MCP Gateway & PyreSec",
+          name: "Lokha MCP Gateway & lokha-shield",
           description:
-            "Security-first remote MCP gateway on Cloudflare Workers with OAuth 2.1, PyreSec prompt-injection firewall, DLP secret redaction, and SHA-256 rug-pull pinning.",
+            "Security-first remote MCP gateway on Cloudflare Workers with OAuth 2.1, lokha-shield prompt-injection firewall, DLP secret redaction, and SHA-256 rug-pull pinning.",
           url: "https://mcp.lokha.today",
           provider: {
             organization: "Lokha",
@@ -61,7 +61,7 @@ export function handleDiscoveryRoutes(request: Request, _env?: unknown): Respons
             mcp: true,
             oauth21: true,
             streaming: true,
-            pyresecFirewall: true,
+            lokhaShieldFirewall: true,
           },
           endpoints: {
             mcpPublic: "https://mcp.lokha.today/mcp",
@@ -90,6 +90,7 @@ export function handleDiscoveryRoutes(request: Request, _env?: unknown): Respons
       JSON.stringify(
         {
           server: "lokha-mcp-gateway",
+          registryId: "io.github.taralokha/lokha-mcp",
           version: "1.0.0",
           transport: "streamable-http",
           endpoints: {
@@ -103,9 +104,11 @@ export function handleDiscoveryRoutes(request: Request, _env?: unknown): Respons
             protectedResourceMetadata: "https://mcp.lokha.today/.well-known/oauth-protected-resource",
           },
           security: {
-            scanner: "pyresec",
+            scanner: "lokha-shield",
+            npm: "https://www.npmjs.com/package/lokha-shield",
+            cli: "npx lokha-shield scan .",
             repository: "https://github.com/taralokha/lokha-mcp/tree/main/packages/pyresec",
-            features: ["prompt-injection-firewall", "dlp-secret-redaction", "sha256-tool-pinning"],
+            features: ["prompt-injection-firewall", "tool-poisoning-detection", "sarif-2.1.0", "dlp-secret-redaction", "sha256-tool-pinning"],
           },
           plans: PLANS,
         },
@@ -120,9 +123,9 @@ export function handleDiscoveryRoutes(request: Request, _env?: unknown): Respons
   }
 
   if (path === "/llms.txt") {
-    const body = `# Lokha MCP Gateway & PyreSec (lokha.today)
+    const body = `# Lokha MCP Gateway & lokha-shield (lokha.today)
 
-> Open, security-first remote MCP gateway on Cloudflare Workers with OAuth 2.1, PyreSec prompt-injection firewall, DLP redaction, and SHA-256 rug-pull pinning.
+> Open, security-first remote MCP gateway on Cloudflare Workers with OAuth 2.1, lokha-shield prompt-injection & tool-poisoning scanner, DLP redaction, and SHA-256 rug-pull pinning.
 
 ## Live Endpoints
 - Public MCP (Streamable HTTP): https://mcp.lokha.today/mcp
@@ -130,10 +133,13 @@ export function handleDiscoveryRoutes(request: Request, _env?: unknown): Respons
 - OAuth Discovery: https://mcp.lokha.today/.well-known/oauth-authorization-server
 - A2A Agent Card: https://mcp.lokha.today/.well-known/agent-card.json
 - MCP Server Card: https://mcp.lokha.today/mcp/server-card
+- Official MCP Registry: io.github.taralokha/lokha-mcp
 
-## Open-Source Security Scanner (PyreSec)
-- GitHub: https://github.com/taralokha/lokha-mcp/tree/main/packages/pyresec
-- Scans mcp.json, SKILL.md, and agent repos for leaked keys, prompt injection, shell RCE, and tool schema rug-pulls.
+## Open-Source Security Scanner (lokha-shield v0.2.0)
+- CLI: npx lokha-shield scan .
+- npm: https://www.npmjs.com/package/lokha-shield
+- GitHub Action: taralokha/lokha-mcp/.github/actions/lokha-shield@main
+- Scans mcp.json, SKILL.md, and agent repos for leaked keys, prompt injection, MCP tool poisoning, invisible Unicode spoofing, SSRF, shell RCE, and tool schema rug-pulls (with SARIF 2.1.0 output).
 
 ## Paid Plans (Creem.io Merchant of Record)
 - Lokha MCP Pro ($19/mo): https://www.creem.io/product/prod_3cuI8Y4zhT8i35HHwKtbgB
