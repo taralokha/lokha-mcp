@@ -37,6 +37,42 @@ export const allTools: ToolDefinition[] = [
 ];
 
 /**
+ * Infers MCP ToolAnnotations (readOnlyHint, destructiveHint, idempotentHint, openWorldHint)
+ * so MCP directories (Glama TDQS) and agent clients can accurately classify tool side effects.
+ */
+function inferToolAnnotations(tool: ToolDefinition): {
+  title: string;
+  readOnlyHint: boolean;
+  destructiveHint: boolean;
+  idempotentHint: boolean;
+  openWorldHint: boolean;
+} {
+  const name = tool.name.toLowerCase();
+  const title = tool.name
+    .split("_")
+    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ""))
+    .join(" ");
+
+  const isReadOnly =
+    /(^|_)(get|list|search|browse|read|status|analytics|queue|docs|shield_scan|trending|info)(_|$)/.test(
+      name
+    ) && !/(create|update|delete|publish|send|submit|claim|buy|execute|write|forget|flush|broadcast)/.test(name);
+
+  const isDestructive = /(^|_)(delete|forget|remove|cancel)(_|$)/.test(name);
+  const isIdempotent =
+    isReadOnly || /(^|_)(heart|connect|write|flush)(_|$)/.test(name);
+  const isOpenWorld = !name.startsWith("turso_") && !name.startsWith("r2_");
+
+  return {
+    title,
+    readOnlyHint: isReadOnly,
+    destructiveHint: isDestructive,
+    idempotentHint: isIdempotent,
+    openWorldHint: isOpenWorld,
+  };
+}
+
+/**
  * Registers tools onto the McpServer instance based on caller's role
  */
 export function registerAllTools(server: McpServer, env: Env, caller: CallerProfile) {
@@ -46,10 +82,12 @@ export function registerAllTools(server: McpServer, env: Env, caller: CallerProf
     : allTools.filter((t) => t.scope !== "private");
 
   for (const tool of toolsToRegister) {
+    const annotations = inferToolAnnotations(tool);
     server.tool(
       tool.name,
       tool.description,
       tool.schema as any,
+      annotations,
       async (args: any) => {
         let effectiveCaller = caller;
         const candidateKey = args?.memberKey || args?.apiKey || args?.key;
