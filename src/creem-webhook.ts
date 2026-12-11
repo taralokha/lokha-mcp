@@ -6,7 +6,8 @@
  * - Fail-closed if CREEM_WEBHOOK_SECRET is missing
  * - Handles `checkout.completed`, `subscription.active`, `subscription.paid`, `subscription.canceled`, `subscription.expired`, and `refund.created`
  * - Automatically provisions/revokes `lokha_pro_...` API keys in Turso (`mcp_pro_keys`)
- * - Automatically emails the new `lokha_pro_...` key to the customer via lokha.today Resend service binding
+ * - Supports both recurring subscriptions and one-time prepaid Credit Packs (1,000 Credits top-up)
+ * - Automatically emails the new/topped-up `lokha_pro_...` key via lokha.today Resend service binding
  * - Computes exact integer 97% creator / 2% platform / 1% Agent Council split
  * - Sends high-signal Telegram revenue alert via encrypted env.TELEGRAM_BOT_TOKEN
  */
@@ -21,25 +22,34 @@ export interface CreemEnv extends Env {
   CREEM_API_KEY?: string;
 }
 
-const PRO_PRODUCT_TIERS: Record<
-  string,
-  { plan: string; dailyLimit: number; hourlyLimit: number }
-> = {
+interface ProductTierConfig {
+  plan: string;
+  dailyLimit: number;
+  hourlyLimit: number;
+  creditsToAdd?: number;
+}
+
+const PRO_PRODUCT_TIERS: Record<string, ProductTierConfig> = {
+  prod_3ol2ixkUOCktFiC9nQaH2O: {
+    plan: "credits_1000",
+    dailyLimit: 500,
+    hourlyLimit: 120,
+    creditsToAdd: 1000,
+  },
   prod_3cuI8Y4zhT8i35HHwKtbgB: { plan: "pro", dailyLimit: 2000, hourlyLimit: 300 },
   prod_6lFhbF1pqIucD6qJCI45eJ: { plan: "team", dailyLimit: 10000, hourlyLimit: 1000 },
   prod_1zIxHl2CZ7Efx4ZE3lBCNP: { plan: "member", dailyLimit: 500, hourlyLimit: 100 },
   prod_1QoaqCLA6UqaNTBH76XzqZ: { plan: "member_yearly", dailyLimit: 500, hourlyLimit: 100 },
 };
 
-function resolveTier(productId: string, productName: string): {
-  plan: string;
-  dailyLimit: number;
-  hourlyLimit: number;
-} | null {
+function resolveTier(productId: string, productName: string): ProductTierConfig | null {
   if (productId && PRO_PRODUCT_TIERS[productId]) {
     return PRO_PRODUCT_TIERS[productId];
   }
   const lower = productName.toLowerCase();
+  if (lower.includes("credit")) {
+    return { plan: "credits_1000", dailyLimit: 500, hourlyLimit: 120, creditsToAdd: 1000 };
+  }
   if (lower.includes("team") || lower.includes("shield")) {
     return { plan: "team", dailyLimit: 10000, hourlyLimit: 1000 };
   }
@@ -132,6 +142,7 @@ export async function handleCreemWebhook(
     action: string;
     plan?: string;
     keyPrefix?: string;
+    creditsRemaining?: number | null;
     emailQueued?: boolean;
     error?: string;
   } = { action: "none" };
@@ -148,6 +159,7 @@ export async function handleCreemWebhook(
           customerId,
           dailyLimit: tier.dailyLimit,
           hourlyLimit: tier.hourlyLimit,
+          creditsToAdd: tier.creditsToAdd,
         });
         if (prov.ok && prov.apiKey) {
           const shouldEmail = Boolean(prov.created || eventType === "checkout.completed");
@@ -160,13 +172,19 @@ export async function handleCreemWebhook(
                 productName,
                 dailyLimit: tier.dailyLimit,
                 hourlyLimit: tier.hourlyLimit,
+                creditsRemaining: prov.creditsRemaining ?? null,
               })
             );
           }
           provisioningStatus = {
-            action: prov.created ? "provisioned" : "reactivated",
+            action: prov.created
+              ? "provisioned"
+              : tier.creditsToAdd
+                ? "credited"
+                : "reactivated",
             plan: tier.plan,
             keyPrefix: `${prov.apiKey.slice(0, 14)}...`,
+            creditsRemaining: prov.creditsRemaining ?? null,
             emailQueued: shouldEmail,
           };
         } else {
@@ -217,6 +235,7 @@ async function sendProWelcomeEmail(
     productName: string;
     dailyLimit: number;
     hourlyLimit: number;
+    creditsRemaining?: number | null;
   }
 ): Promise<void> {
   if (!env.LOKHA_API_KEY) {

@@ -16,6 +16,7 @@ import { evermindTools } from "./evermind";
 import { tursoTools } from "./turso";
 import { shieldTools } from "./shield";
 import { checkToolAccess, isToolPaymentRequired } from "../auth";
+import { consumeProKeyCredit } from "../turso";
 
 export const allTools: ToolDefinition[] = [
   ...lokhaFreeTools,
@@ -84,6 +85,28 @@ export function registerAllTools(server: McpServer, env: Env, caller: CallerProf
               },
             ],
           };
+        }
+
+        // Deduct 1 credit atomically for prepaid Credit Pack keys
+        if (
+          effectiveCaller.creditsRemaining !== null &&
+          effectiveCaller.creditsRemaining !== undefined &&
+          effectiveCaller.memberKey?.startsWith("lokha_pro_") &&
+          tool.requiredRole !== "public"
+        ) {
+          const creditRes = await consumeProKeyCredit(env, effectiveCaller.memberKey);
+          if (!creditRes.consumed) {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: "text" as const,
+                  text: "Prepaid credit balance exhausted (0 credits remaining). Top up another 1,000-credit pack ($10) at https://lokha.today/pro",
+                },
+              ],
+            };
+          }
+          effectiveCaller.creditsRemaining = Math.max(0, effectiveCaller.creditsRemaining - 1);
         }
 
         try {

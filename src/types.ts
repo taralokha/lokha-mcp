@@ -59,6 +59,7 @@ export interface CallerProfile {
   usedToday: number;
   hourlyLimit: number;
   usedThisHour: number;
+  creditsRemaining?: number | null;
   isOwner: boolean;
   isCurator: boolean;
   isAuthor: boolean;

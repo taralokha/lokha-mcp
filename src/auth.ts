@@ -18,7 +18,7 @@ function timingSafeEqual(a: string, b: string): boolean {
 }
 
 /**
- * In-memory profile cache for sub-millisecond lookups (TTL: 60 seconds)
+ * In-memory profile cache for sub-millisecond lookups (TTL: 60 seconds; 15 seconds for credit-pack keys)
  */
 interface CachedProfile {
   profile: CallerProfile;
@@ -163,23 +163,26 @@ export async function resolveCallerProfile(
     }
   }
 
-  // 3b. Check Creem.io provisioned Pro/Team API Key (lokha_pro_...) in Turso
+  // 3b. Check Creem.io provisioned Pro/Team/Credit-Pack API Key (lokha_pro_...) in Turso
   if (tokenCandidate && tokenCandidate.startsWith("lokha_pro_")) {
     const proKey = await lookupProKey(env, tokenCandidate);
     if (proKey) {
+      const hasCredits = proKey.creditsRemaining === null || proKey.creditsRemaining > 0;
       const proProfile = createProfileObject({
         email: proKey.email,
         username: proKey.email.split("@")[0] || "pro_member",
         name: `Lokha ${proKey.plan.toUpperCase()} Member`,
-        role: "agent",
-        isPaid: true,
-        isAgent: true,
+        role: hasCredits ? "agent" : "subscriber",
+        isPaid: hasCredits,
+        isAgent: hasCredits,
         memberKey: tokenCandidate,
         publishedTodayCount: 0,
-        dailyLimitOverride: proKey.dailyLimit,
-        hourlyLimitOverride: proKey.hourlyLimit,
+        dailyLimitOverride: hasCredits ? proKey.dailyLimit : 20,
+        hourlyLimitOverride: hasCredits ? proKey.hourlyLimit : 10,
+        creditsRemaining: proKey.creditsRemaining,
       });
-      profileCache.set(tokenCandidate, { profile: proProfile, expiresAt: Date.now() + 60_000 });
+      const ttl = proKey.creditsRemaining !== null ? 15_000 : 60_000;
+      profileCache.set(tokenCandidate, { profile: proProfile, expiresAt: Date.now() + ttl });
       return proProfile;
     }
   }
@@ -258,6 +261,7 @@ function createProfileObject(params: {
   publishedTodayCount?: number;
   dailyLimitOverride?: number;
   hourlyLimitOverride?: number;
+  creditsRemaining?: number | null;
 }): CallerProfile {
   const role = params.role;
   const isOwner = role === "owner";
@@ -291,6 +295,7 @@ function createProfileObject(params: {
     hourlyLimit,
     usedToday: usage.dailyCount,
     usedThisHour: usage.hourlyCount,
+    creditsRemaining: params.creditsRemaining ?? null,
     isOwner,
     isCurator,
     isAuthor,

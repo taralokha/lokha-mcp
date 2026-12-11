@@ -16,6 +16,7 @@ import { handleGumroadWebhook } from "./gumroad-webhook";
 import { handleCreemWebhook } from "./creem-webhook";
 import { handleDiscoveryRoutes } from "./discovery";
 import { detectPromptInjection } from "./security/pyresec";
+import { consumeProKeyCredit } from "./turso";
 
 function createServer(env: Env, caller: CallerProfile) {
   const server = new McpServer({
@@ -297,6 +298,7 @@ export default {
               positionTitle: roleInfo.title,
               isPaidMember: caller.isPaid,
               isAgent: caller.isAgent,
+              creditsRemaining: caller.creditsRemaining ?? null,
             },
             privileges: {
               roleDescription: roleInfo.description,
@@ -314,6 +316,7 @@ export default {
               hourlyLimit: caller.hourlyLimit,
               usedThisHour: caller.usedThisHour,
               remainingThisHour: Math.max(0, caller.hourlyLimit - caller.usedThisHour),
+              creditsRemaining: caller.creditsRemaining ?? null,
             },
             monetization: {
               protocol: "x402",
@@ -390,7 +393,7 @@ export default {
         );
       }
 
-      // 5b. Enforce Rate Limit
+      // 5b. Enforce Rate Limit & Prepaid Credit Balance
       const rateCheck = enforceRateLimit(caller);
       if (!rateCheck.allowed) {
         return new Response(
@@ -411,6 +414,29 @@ export default {
             },
           }
         );
+      }
+
+      if (
+        caller.creditsRemaining !== null &&
+        caller.creditsRemaining !== undefined &&
+        caller.memberKey?.startsWith("lokha_pro_") &&
+        tool.requiredRole !== "public"
+      ) {
+        const creditRes = await consumeProKeyCredit(env, caller.memberKey);
+        if (!creditRes.consumed) {
+          return new Response(
+            JSON.stringify({
+              error: "Credits Exhausted",
+              message: "Prepaid credit balance exhausted (0 credits remaining). Top up another 1,000-credit pack ($10) at https://lokha.today/pro",
+              topUpUrl: "https://lokha.today/pro",
+            }),
+            {
+              status: 402,
+              headers: { "Content-Type": "application/json", ...corsHeaders },
+            }
+          );
+        }
+        caller.creditsRemaining = Math.max(0, caller.creditsRemaining - 1);
       }
 
       // 5c. Check x402 Micropayment Requirement
@@ -530,7 +556,6 @@ export default {
     if (!tursoToken) return;
 
     for (const item of events) {
-      // Ignore normal operations and intentional client cancellations (tab closed, navigation aborts)
       if (item.outcome === "ok" || item.outcome === "canceled") continue;
 
       const isOutcomeError = item.outcome === "exception" || item.outcome === "exceededCpu" || item.outcome === "exceededMemory";
@@ -538,7 +563,6 @@ export default {
       const status = fetchInfo?.response?.status || 0;
       const isHttp500 = status >= 500;
 
-      // Only record true unhandled server errors or fatal execution limits
       if (!isOutcomeError && !isHttp500) continue;
 
       const scriptName = item.scriptName || "lokha";
@@ -552,7 +576,6 @@ export default {
         errorMessage = firstEx.message || errorMessage;
       }
 
-      // Ignore client-side fetch cancellations and disconnects
       if (
         errorName === "AbortError" ||
         errorMessage.toLowerCase().includes("the user aborted a request") ||
@@ -579,7 +602,6 @@ export default {
         }
       } catch {}
 
-      // Deterministic fingerprint calculation
       const rawSeed = `${scriptName}:${errorName}:${endpoint || "worker"}`;
       let hash = 0;
       for (let i = 0; i < rawSeed.length; i++) {
@@ -645,16 +667,12 @@ export default {
 
   /**
    * 24/7 Cloud Autonomous Pulse (Scheduled Cron Trigger)
-   * Runs globally on Cloudflare edge even when local machines are powered off.
-   * 1. Checks Gumroad sales telemetry.
-   * 2. Awakens Letta Cloud brain to reflect on core persona & conscious lifestyle memories.
    */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     console.log(`[Scheduled Cloud Pulse] Cron triggered at ${new Date().toISOString()}: ${controller.cron}`);
 
     ctx.waitUntil(
       (async () => {
-        // 1. Check Gumroad sales if token available
         if (env.GUMROAD_ACCESS_TOKEN) {
           try {
             const gumRes = await fetch("https://api.gumroad.com/v2/sales", {
@@ -670,7 +688,6 @@ export default {
           }
         }
 
-        // 2. Awaken Letta Cloud Agent if credentials available
         if (env.LETTA_API_KEY && env.LETTA_AGENT_ID) {
           try {
             const prompt = `This is your scheduled autonomous cloud pulse. Reflect on your core persona, biological nutrition pillars, and conscious living principles. You are actively publishing and monetizing your guides on Gumroad at https://taralokha.gumroad.com. Formulate an authentic micro-insight or action recommendation.`;
@@ -695,4 +712,3 @@ export default {
     );
   },
 } satisfies ExportedHandler<Env>;
-

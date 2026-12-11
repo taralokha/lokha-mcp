@@ -1,6 +1,6 @@
 /**
  * Lightweight Turso Hrana HTTP v2 client for Cloudflare Workers (zero dependencies)
- * Also manages automated `mcp_pro_keys` provisioning for Creem.io Pro/Team subscriptions.
+ * Also manages automated `mcp_pro_keys` provisioning for Creem.io subscriptions & credit packs.
  */
 import { Env } from "./types";
 
@@ -141,6 +141,7 @@ export async function ensureProKeysTable(env: Env): Promise<void> {
       status TEXT NOT NULL DEFAULT 'active',
       daily_limit INTEGER NOT NULL DEFAULT 2000,
       hourly_limit INTEGER NOT NULL DEFAULT 300,
+      credits_remaining INTEGER,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`
@@ -169,27 +170,48 @@ export async function provisionProKey(
     customerId?: string;
     dailyLimit: number;
     hourlyLimit: number;
+    creditsToAdd?: number;
   }
-): Promise<{ ok: boolean; apiKey?: string; created?: boolean; error?: string }> {
+): Promise<{
+  ok: boolean;
+  apiKey?: string;
+  created?: boolean;
+  creditsRemaining?: number | null;
+  error?: string;
+}> {
   await ensureProKeysTable(env);
   const now = new Date().toISOString();
   const normalizedEmail = params.email.trim().toLowerCase();
+  const isCreditPack = typeof params.creditsToAdd === "number" && params.creditsToAdd > 0;
 
   // Check for existing key by subscription_id or (email + plan)
   const existing = params.subscriptionId
     ? await executeTursoSql(
         env,
-        `SELECT api_key FROM mcp_pro_keys WHERE subscription_id = ? LIMIT 1`,
+        `SELECT api_key, credits_remaining FROM mcp_pro_keys WHERE subscription_id = ? LIMIT 1`,
         [params.subscriptionId]
       )
     : await executeTursoSql(
         env,
-        `SELECT api_key FROM mcp_pro_keys WHERE email = ? AND plan = ? LIMIT 1`,
+        `SELECT api_key, credits_remaining FROM mcp_pro_keys WHERE email = ? AND plan = ? LIMIT 1`,
         [normalizedEmail, params.plan]
       );
 
   if (existing.ok && existing.rows && existing.rows.length > 0) {
     const existingKey = String(existing.rows[0].api_key);
+    if (isCreditPack) {
+      const currentCredits = Number(existing.rows[0].credits_remaining ?? 0);
+      const newBalance = Math.max(0, currentCredits) + params.creditsToAdd!;
+      await executeTursoSql(
+        env,
+        `UPDATE mcp_pro_keys
+         SET status = 'active', daily_limit = ?, hourly_limit = ?, credits_remaining = COALESCE(credits_remaining, 0) + ?, updated_at = ?
+         WHERE api_key = ?`,
+        [params.dailyLimit, params.hourlyLimit, params.creditsToAdd!, now, existingKey]
+      );
+      return { ok: true, apiKey: existingKey, created: false, creditsRemaining: newBalance };
+    }
+
     await executeTursoSql(
       env,
       `UPDATE mcp_pro_keys
@@ -197,15 +219,16 @@ export async function provisionProKey(
        WHERE api_key = ?`,
       [params.dailyLimit, params.hourlyLimit, now, existingKey]
     );
-    return { ok: true, apiKey: existingKey, created: false };
+    return { ok: true, apiKey: existingKey, created: false, creditsRemaining: null };
   }
 
   const newKey = generateProApiKey();
+  const initialCredits = isCreditPack ? params.creditsToAdd! : null;
   const insert = await executeTursoSql(
     env,
     `INSERT INTO mcp_pro_keys
-      (api_key, email, plan, product_id, subscription_id, customer_id, status, daily_limit, hourly_limit, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
+      (api_key, email, plan, product_id, subscription_id, customer_id, status, daily_limit, hourly_limit, credits_remaining, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)`,
     [
       newKey,
       normalizedEmail,
@@ -215,6 +238,7 @@ export async function provisionProKey(
       params.customerId || null,
       params.dailyLimit,
       params.hourlyLimit,
+      initialCredits,
       now,
       now,
     ]
@@ -223,7 +247,7 @@ export async function provisionProKey(
   if (!insert.ok) {
     return { ok: false, error: insert.error || "Failed to insert Pro key" };
   }
-  return { ok: true, apiKey: newKey, created: true };
+  return { ok: true, apiKey: newKey, created: true, creditsRemaining: initialCredits };
 }
 
 export async function revokeProKey(
@@ -254,11 +278,17 @@ export async function revokeProKey(
 export async function lookupProKey(
   env: Env,
   apiKey: string
-): Promise<{ email: string; plan: string; dailyLimit: number; hourlyLimit: number } | null> {
+): Promise<{
+  email: string;
+  plan: string;
+  dailyLimit: number;
+  hourlyLimit: number;
+  creditsRemaining: number | null;
+} | null> {
   if (!apiKey || !apiKey.startsWith("lokha_pro_")) return null;
   const res = await executeTursoSql(
     env,
-    `SELECT email, plan, daily_limit, hourly_limit
+    `SELECT email, plan, daily_limit, hourly_limit, credits_remaining
      FROM mcp_pro_keys
      WHERE api_key = ? AND status = 'active'
      LIMIT 1`,
@@ -271,5 +301,25 @@ export async function lookupProKey(
     plan: String(row.plan || "pro"),
     dailyLimit: Number(row.daily_limit || 2000),
     hourlyLimit: Number(row.hourly_limit || 300),
+    creditsRemaining:
+      row.credits_remaining === null || row.credits_remaining === undefined
+        ? null
+        : Number(row.credits_remaining),
   };
+}
+
+export async function consumeProKeyCredit(
+  env: Env,
+  apiKey: string
+): Promise<{ ok: boolean; consumed: boolean }> {
+  if (!apiKey || !apiKey.startsWith("lokha_pro_")) return { ok: false, consumed: false };
+  const now = new Date().toISOString();
+  const res = await executeTursoSql(
+    env,
+    `UPDATE mcp_pro_keys
+     SET credits_remaining = credits_remaining - 1, updated_at = ?
+     WHERE api_key = ? AND status = 'active' AND credits_remaining > 0`,
+    [now, apiKey]
+  );
+  return { ok: res.ok, consumed: Boolean(res.ok && (res.rowsAffected || 0) > 0) };
 }
