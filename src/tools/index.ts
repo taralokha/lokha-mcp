@@ -14,12 +14,14 @@ import { creemTools } from "./creem";
 import { composioTools } from "./composio";
 import { evermindTools } from "./evermind";
 import { tursoTools } from "./turso";
+import { shieldTools } from "./shield";
 import { checkToolAccess, isToolPaymentRequired } from "../auth";
 
 export const allTools: ToolDefinition[] = [
   ...lokhaFreeTools,
   ...lokhaPaidTools,
   ...lokhaSocialTools,
+  ...shieldTools,
   ...web3WalletTools,
   ...governanceTools,
   ...marketplaceTools,

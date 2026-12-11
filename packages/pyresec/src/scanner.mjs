@@ -74,6 +74,14 @@ export const RULES = [
     title: 'Cloud metadata SSRF target detected',
     pattern: /(169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200|\[::ffff:169\.254\.169\.254\])/gi,
     remediation: 'Block link-local and cloud metadata IPs at the HTTP egress boundary.'
+  },
+  {
+    id: 'PYRE-012',
+    severity: 'HIGH',
+    category: 'token-passthrough',
+    title: 'OAuth token passthrough to upstream API (violates MCP Auth Spec / RFC 8707)',
+    pattern: /(Authorization\s*:\s*(req|request)\.headers(\.get\s*\(\s*['"]authorization['"]\s*\)|\.authorization)|headers\s*:\s*\{\s*['"]?[Aa]uthorization['"]?\s*:\s*(req|request|incoming)\.headers)/g,
+    remediation: 'Validate token audience (aud) strictly per RFC 8707 and issue separate scoped credentials for upstream APIs; never pass client MCP tokens through verbatim.'
   }
 ];
 
@@ -252,8 +260,8 @@ export function toSarif(scanResult) {
         tool: {
           driver: {
             name: 'lokha-shield',
-            version: '0.2.0',
-            informationUri: 'https://lokha.today/pro',
+            version: '0.2.1',
+            informationUri: 'https://lokha.today/shield',
             rules: Array.from(ruleMap.values())
           }
         },

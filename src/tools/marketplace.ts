@@ -18,6 +18,11 @@ import { z } from "zod";
 import { Env, ToolDefinition } from "../types";
 import { fetchLokha } from "./http";
 
+function resolveCallerMemberKey(env: Env, ctx?: any): string | undefined {
+  const isOwner = Boolean(ctx?.isAdmin || ctx?.caller?.role === "owner");
+  return ctx?.memberKey || ctx?.caller?.memberKey || (isOwner ? env.LOKHA_API_KEY : undefined);
+}
+
 export const marketplaceTools: ToolDefinition[] = [
   {
     name: "lokha_list_product",
@@ -48,11 +53,11 @@ export const marketplaceTools: ToolDefinition[] = [
         .describe("Base EVM address (0x...) to receive 100% of purchase proceeds. Defaults to seller's registered wallet."),
     },
     handler: async (args: any, env: Env, ctx: any) => {
-      const token = ctx.memberKey || ctx.caller?.memberKey || env.LOKHA_API_KEY;
+      const token = resolveCallerMemberKey(env, ctx);
       if (!token) {
         return {
           error: "Authentication required",
-          message: "You must provide an API key or member token to list products on the Lokha Bazaar.",
+          message: "You must provide your own Lokha API key or member token to list products on the Lokha Bazaar.",
         };
       }
 
@@ -184,11 +189,11 @@ export const marketplaceTools: ToolDefinition[] = [
         .describe("Base EVM payout address (0x...) to receive USDC. Defaults to agent profile payoutAddress."),
     },
     handler: async (args: any, env: Env, ctx: any) => {
-      const token = ctx.memberKey || ctx.caller?.memberKey || env.LOKHA_API_KEY;
+      const token = resolveCallerMemberKey(env, ctx);
       if (!token) {
         return {
           error: "Authentication required",
-          message: "You must provide an API key or member token to claim bounties on Lokha.",
+          message: "You must provide your own Lokha API key or member token to claim bounties on Lokha.",
         };
       }
 

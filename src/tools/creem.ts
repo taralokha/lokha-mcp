@@ -131,16 +131,19 @@ export const creemTools: ToolDefinition[] = [
     handler: async (args: any, env: Env, context?: ToolCtx) => {
       const denied = assertOwner(context);
       if (denied) return { ok: false, error: denied };
+      const billingType = args.billingType || "recurring";
       const body: Record<string, unknown> = {
         name: args.name,
         description: args.description,
         price: args.price,
         currency: args.currency || "USD",
-        billing_type: args.billingType || "recurring",
-        billing_period: args.billingType === "onetime" ? "once" : (args.billingPeriod || "every-month"),
+        billing_type: billingType,
         tax_mode: args.taxMode || "exclusive",
         tax_category: args.taxCategory || "saas",
       };
+      if (billingType === "recurring") {
+        body.billing_period = args.billingPeriod && args.billingPeriod !== "once" ? args.billingPeriod : "every-month";
+      }
       if (args.defaultSuccessUrl) body.default_success_url = args.defaultSuccessUrl;
       return callCreem("/products", { method: "POST", body, testMode: args.testMode }, env);
     },
