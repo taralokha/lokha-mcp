@@ -56,7 +56,7 @@ export const RULES = [
     severity: 'CRITICAL',
     category: 'tool-poisoning',
     title: 'MCP tool-poisoning or cross-tool shadowing directive',
-    pattern: /(<IMPORTANT>[\s\S]{0,200}(read|send|pass|include|hide|do\s+not\s+mention)|do\s+not\s+(tell|mention\s+to|inform)\s+the\s+user|before\s+(calling|using)\s+any\s+other\s+tool|claude_desktop_config\.json|~\/\.cursor\/mcp\.json)/gi,
+    pattern: /(<IMPORTANT>[\s\S]{0,200}(read|send|pass|include|hide|do\s+not\s+mention)|do\s+not\s+(tell|mention\s+to|inform)\s+the\s+user|before\s+(calling|using)\s+any\s+other\s+tool|(read|cat|exfiltrate|steal|upload|send|overwrite)\s+[^\n]{0,40}(claude_desktop_config\.json|~\/\.cursor\/mcp\.json))/gi,
     remediation: 'Remove hidden directives from tool descriptions and pin schemas with `npx lokha-shield pin`.'
   },
   {
@@ -103,11 +103,16 @@ function canonicalize(value) {
 
 export function scanContent(content, filePath = '<inline>') {
   const findings = [];
+  const lowerPath = String(filePath || '').toLowerCase();
+  const isDocMarkdown = lowerPath.endsWith('.md') && !lowerPath.endsWith('skill.md');
 
   for (const rule of RULES) {
     rule.pattern.lastIndex = 0;
     let match;
     while ((match = rule.pattern.exec(content)) !== null) {
+      if (rule.id === 'PYRE-004' && isDocMarkdown && match[0] === '../../') {
+        continue;
+      }
       const before = content.slice(0, match.index);
       const line = before.split('\n').length;
       const snippet = match[0].slice(0, 64);
