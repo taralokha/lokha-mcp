@@ -61,12 +61,15 @@ async function callRemoteMCP(
 export const upstreamMcpTools: ToolDefinition[] = [
   {
     name: "cf_docs",
-    description: "Search official Cloudflare documentation (Workers, R2, D1, KV, Queues, AI, Zero Trust, DNS, etc.) via Cloudflare Code Mode MCP (Free Discovery Tool).",
+    description:
+      "Read-only semantic search over official Cloudflare product documentation (Workers, R2, D1, KV, Queues, AI, Zero Trust, DNS). Use this for conceptual guides, configuration syntax, and limits; use cf_search instead when you need exact REST API endpoints or OpenAPI request/response schemas. Free, requires no user credentials, and returns ranked documentation excerpts with source URLs.",
     scope: "public",
     tier: "free",
     requiredRole: "public",
     schema: {
-      query: z.string().describe("Cloudflare documentation search query"),
+      query: z
+        .string()
+        .describe("Natural-language documentation query (e.g. 'Workers service bindings wrangler.toml' or 'R2 presigned URLs')"),
     },
     handler: async ({ query }: { query: string }, env: Env) => {
       const token = env.CLOUDFLARE_API_TOKEN;
@@ -92,12 +95,15 @@ export const upstreamMcpTools: ToolDefinition[] = [
   },
   {
     name: "cf_search",
-    description: "Search the Cloudflare OpenAPI spec for API endpoints and schemas via Cloudflare Code Mode MCP (Free Discovery Tool).",
+    description:
+      "Read-only search over the Cloudflare OpenAPI specification to discover exact REST API paths, HTTP methods, and parameter schemas. Use this before writing API calls; use cf_docs instead for conceptual guides or Wrangler configuration. Free, requires no user credentials, and returns matching endpoint paths, methods, and schema summaries.",
     scope: "public",
     tier: "free",
     requiredRole: "public",
     schema: {
-      query: z.string().describe("API endpoint or topic to search (e.g. 'workers', 'r2', 'dns')"),
+      query: z
+        .string()
+        .describe("Keyword or resource name to match against Cloudflare OpenAPI endpoints (e.g. 'workers', 'r2', 'dns records')"),
     },
     handler: async ({ query }: { query: string }, env: Env) => {
       const token = env.CLOUDFLARE_API_TOKEN;
@@ -123,12 +129,13 @@ export const upstreamMcpTools: ToolDefinition[] = [
   },
   {
     name: "cf_execute",
-    description: "Execute JavaScript code against the Cloudflare API via Cloudflare Code Mode MCP sandbox (Platform Owner Tool).",
+    description:
+      "Execute JavaScript against the live Cloudflare REST API inside the Cloudflare Code Mode sandbox. Restricted to platform owners; may read, create, update, or delete live Cloudflare resources depending on the script. Call cf_search first to confirm endpoint paths and schemas.",
     scope: "private",
     tier: "free",
     requiredRole: "owner",
     schema: {
-      code: z.string().describe("JavaScript code to execute against Cloudflare API"),
+      code: z.string().describe("JavaScript snippet to execute against the Cloudflare API client"),
     },
     handler: async ({ code }: { code: string }, env: Env) => {
       const token = env.CLOUDFLARE_API_TOKEN;
@@ -154,14 +161,15 @@ export const upstreamMcpTools: ToolDefinition[] = [
   },
   {
     name: "upstream_mcp_call",
-    description: "Invoke a tool on any remote upstream MCP server (Platform Owner Tool).",
+    description:
+      "Invoke a named tool on any external Streamable HTTP or SSE MCP server. Restricted to platform owners; side effects depend on the target server and tool invoked. Use dedicated native tools when available, and use this only as an escape hatch for external MCP servers.",
     scope: "private",
     tier: "free",
     requiredRole: "owner",
     schema: {
       serverUrl: z.string().url().describe("The upstream MCP server URL (e.g. 'https://mcp.resend.com/mcp')"),
-      toolName: z.string().describe("The name of the tool to invoke on the upstream server"),
-      arguments: z.record(z.any()).optional().describe("Arguments dictionary for the upstream tool"),
+      toolName: z.string().describe("The exact tool name to invoke on the upstream server"),
+      arguments: z.record(z.any()).optional().describe("JSON arguments object expected by the upstream tool"),
       authorization: z.string().optional().describe("Optional Bearer token or Authorization header for the upstream server"),
     },
     handler: async (

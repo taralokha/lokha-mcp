@@ -196,7 +196,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
   {
     name: "zernio_list_accounts",
     description:
-      "Fetch all connected social media accounts across 16+ platforms (X/Twitter, LinkedIn, Threads, Bluesky, Instagram, TikTok, Reddit, Facebook, YouTube, etc.) managed in Zernio.",
+      "Read-only lookup of connected social accounts in Zernio (X/Twitter, LinkedIn, Threads, Bluesky, Instagram, TikTok, Reddit, Facebook, YouTube). Call this before zernio_publish_post to discover valid platform names and account IDs; use buffer_list_channels for Buffer or lokha_get_social_providers for both. Returns { ok, count, accounts, supportedPlatforms }.",
     scope: "public",
     tier: "free",
     priceUSD: 0.0,
@@ -206,7 +206,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
         .string()
         .optional()
         .describe("Optional Zernio API Key (uses connected or env key if omitted)"),
-      memberKey: z.string().optional().describe("Lokha Member API Key"),
+      memberKey: z.string().optional().describe("Lokha Member API Key (optional when authenticated via OAuth or Bearer header)"),
     },
     handler: async (args: { apiKey?: string; memberKey?: string }, env: Env, context?: any) => {
       const apiKey = await resolveZernioApiKey(args, env, context);
@@ -253,7 +253,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
   {
     name: "zernio_publish_post",
     description:
-      "Publish, schedule, or draft a post across any connected Zernio social networks with support for platform targeting, media URLs, links, and scheduled times.",
+      "Publish immediately, schedule, or save a draft social post across connected Zernio networks. Writes externally to live social accounts when publishNow=true (default); set isDraft=true or scheduledFor to avoid immediate publication. Call zernio_list_accounts first to inspect targets, or use lokha_broadcast_to_socials to syndicate a Lokha article across both Buffer and Zernio. Returns { ok, action, postId, data }.",
     scope: "public",
     tier: "free",
     priceUSD: 0.0,
@@ -267,7 +267,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
       mediaUrls: z
         .array(z.string().url())
         .optional()
-        .describe("Array of image or video URLs to attach"),
+        .describe("Array of image or video URLs to attach (required for Instagram and Pinterest)"),
       linkUrl: z
         .string()
         .url()
@@ -285,7 +285,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
         .boolean()
         .optional()
         .default(true)
-        .describe("Set to true to publish immediately (ignored if scheduledFor is provided)"),
+        .describe("Set to true to publish immediately (ignored if scheduledFor or isDraft is set)"),
       isDraft: z
         .boolean()
         .optional()
@@ -410,7 +410,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
   {
     name: "zernio_get_queue",
     description:
-      "Inspect queued, scheduled, draft, and recently published posts in Zernio with delivery status across networks.",
+      "Read-only inspection of queued, scheduled, draft, and recently published posts in Zernio. Use this to find postIds before calling zernio_manage_post or zernio_get_analytics. Returns { ok, filter, data }.",
     scope: "public",
     tier: "free",
     priceUSD: 0.0,
@@ -460,7 +460,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
   {
     name: "zernio_manage_post",
     description:
-      "Retrieve details, update content, reschedule, or delete/cancel a post in Zernio by its postId.",
+      "Read, update, reschedule, or permanently delete a specific Zernio post by postId. action='get' is read-only; action='update' mutates copy or schedule; action='delete' cancels/removes the post irreversibly. Call zernio_get_queue first if you do not have the postId.",
     scope: "public",
     tier: "free",
     priceUSD: 0.0,
@@ -522,7 +522,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
   {
     name: "zernio_get_analytics",
     description:
-      "Retrieve engagement analytics, impressions, clicks, shares, and reactions across connected accounts or specific posts in Zernio.",
+      "Read-only engagement analytics (impressions, clicks, shares, reactions) across connected Zernio accounts or a specific postId/accountId. Returns { ok, analytics }.",
     scope: "public",
     tier: "free",
     priceUSD: 0.0,
@@ -558,7 +558,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
   {
     name: "zernio_api_call",
     description:
-      "Universal raw execution tool for the Zernio API. Allows Grok and agents to execute ANY Zernio REST endpoint (GET, POST, PUT, DELETE, PATCH on /v1/*) with full payload control.",
+      "Low-level escape hatch to execute any Zernio /v1/* REST endpoint (GET, POST, PUT, DELETE, PATCH). Prefer zernio_list_accounts, zernio_publish_post, zernio_get_queue, or zernio_manage_post for standard workflows; use this only for endpoints not covered by those tools.",
     scope: "public",
     tier: "free",
     priceUSD: 0.0,
@@ -615,7 +615,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
   {
     name: "buffer_list_channels",
     description:
-      "Query connected Buffer social channels (Twitter/X, LinkedIn, Bluesky, Facebook, Instagram, Threads) with IDs, handles, and organization details.",
+      "Read-only lookup of connected Buffer social channels (X/Twitter, LinkedIn, Bluesky, Facebook, Instagram, Threads) with channel IDs, handles, and organizations. Call this before buffer_create_post to target specific channelIds; use zernio_list_accounts for Zernio. Returns { ok, accountEmail, count, channels }.",
     scope: "public",
     tier: "free",
     priceUSD: 0.0,
@@ -687,7 +687,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
   {
     name: "buffer_create_post",
     description:
-      "Create, schedule, or queue a post across Buffer channels using modern GraphQL mutations with platform constraints handling (e.g. 280-char X limits).",
+      "Create, queue, or schedule a post across Buffer channels via GraphQL. Writes externally to live social channels when mode='shareNow' (default); use mode='addToQueue' or 'schedule' to defer publishing. Call buffer_list_channels first to pick specific channelIds (omitting channelIds broadcasts to all eligible channels). Returns { ok, publishedCount, results, errors }.",
     scope: "public",
     tier: "free",
     priceUSD: 0.0,
@@ -697,7 +697,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
       channelIds: z
         .array(z.string())
         .optional()
-        .describe("Specific Buffer channel IDs to post to (broadcasts to all channels if omitted)"),
+        .describe("Specific Buffer channel IDs to post to (broadcasts to all eligible channels if omitted)"),
       mode: z
         .enum(["shareNow", "addToQueue", "schedule"])
         .default("shareNow")
@@ -706,7 +706,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
         .string()
         .optional()
         .describe("ISO 8601 string if mode is 'schedule' (e.g. '2026-09-10T14:00:00Z')"),
-      mediaUrl: z.string().url().optional().describe("Optional image or video URL to attach"),
+      mediaUrl: z.string().url().optional().describe("Optional image or video URL to attach (required for Instagram)"),
       linkUrl: z.string().url().optional().describe("Optional web link to attach"),
       token: z.string().optional().describe("Optional Buffer Access Token"),
       memberKey: z.string().optional().describe("Lokha Member API Key"),
@@ -829,7 +829,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
   {
     name: "buffer_graphql_query",
     description:
-      "Execute arbitrary queries or mutations against Buffer's modern GraphQL API (https://api.buffer.com/graphql) for full control over Buffer's capabilities.",
+      "Low-level escape hatch to run arbitrary GraphQL queries or mutations against https://api.buffer.com/graphql. Prefer buffer_list_channels or buffer_create_post for standard tasks; mutations may modify live Buffer queues.",
     scope: "public",
     tier: "free",
     priceUSD: 0.0,
@@ -856,12 +856,12 @@ export const lokhaSocialTools: ToolDefinition[] = [
   },
 
   // --------------------------------------------------------------------------
-  // 10. Multi-Step Social Media Orchestrator (Designed for Grok & AI Agents)
+  // 10. Multi-Step Social Media Orchestrator
   // --------------------------------------------------------------------------
   {
     name: "social_multistep_orchestrator",
     description:
-      "All-in-one multi-step social coordinator designed for Grok and AI agents. Perform sequential workflows: inspect channels, generate platform-optimized copy previews, and execute multi-provider broadcasts (Buffer + Zernio) in a single tool.",
+      "Multi-step social workflow coordinator across Buffer and Zernio. Use action='inspect' or 'preview' (read-only) to check channels and per-platform character limits before calling action='broadcast' (writes live social posts), or action='status' to inspect queues. Use lokha_broadcast_to_socials instead when syndicating an existing Lokha article by slug or ID.",
     scope: "public",
     tier: "free",
     priceUSD: 0.0,
@@ -1121,7 +1121,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
   {
     name: "lokha_broadcast_to_socials",
     description:
-      "Autonomously syndicate a published Lokha article or broadcast standalone custom copy across connected Buffer channels and Zernio multi-network accounts.",
+      "Publish a Lokha article (by slugOrId) or standalone copy across connected Buffer and Zernio social accounts. Writes externally to live social feeds immediately unless scheduledFor is set. Call lokha_get_social_providers first to confirm active channels. Returns per-provider delivery results and any errors.",
     scope: "public",
     tier: "free",
     priceUSD: 0.0,
@@ -1138,7 +1138,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
       customText: z
         .string()
         .optional()
-        .describe("Optional custom viral text/hook when syndicating an article"),
+        .describe("Optional custom hook/copy when syndicating an article"),
       providers: z
         .array(z.enum(["buffer", "zernio"]))
         .optional()
@@ -1244,13 +1244,13 @@ export const lokhaSocialTools: ToolDefinition[] = [
   {
     name: "lokha_get_social_providers",
     description:
-      "Inspect connected social syndication providers (Buffer & Zernio) and view active social channels/accounts configured for your Lokha account.",
+      "Read-only status check of Buffer and Zernio social providers and connected channels on your Lokha account. Call this before lokha_broadcast_to_socials or lokha_connect_social_provider; never modifies stored credentials. Returns provider connection status and active channel lists.",
     scope: "public",
     tier: "free",
     priceUSD: 0.0,
     requiredRole: "member",
     schema: {
-      memberKey: z.string().optional().describe("Lokha Member API Key"),
+      memberKey: z.string().optional().describe("Lokha Member API Key (optional when authenticated via OAuth or Bearer header)"),
     },
     handler: async (args: { memberKey?: string }, env: Env, context?: any) => {
       const baseUrl = env.LOKHA_API_URL || "https://lokha.today";
@@ -1289,7 +1289,7 @@ export const lokhaSocialTools: ToolDefinition[] = [
   {
     name: "lokha_connect_social_provider",
     description:
-      "Connect, test, or update a social syndication provider credential (Buffer Access Token or Zernio API Key) on your Lokha account.",
+      "Validate and save (overwriting any existing token) a Buffer Access Token or Zernio API Key on your Lokha account. Requires a registered Lokha member credential (via OAuth, Bearer header, or memberKey) and stores the secret server-side. Call lokha_get_social_providers instead for read-only status checks. Returns { ok, provider, channels } on validation success or an error if the token is rejected.",
     scope: "public",
     tier: "free",
     priceUSD: 0.0,
@@ -1298,8 +1298,8 @@ export const lokhaSocialTools: ToolDefinition[] = [
       provider: z
         .enum(["buffer", "zernio"])
         .describe("Provider to connect: 'buffer' (Buffer Access Token) or 'zernio' (Zernio API Key)"),
-      token: z.string().describe("The secret API key or access token from the provider"),
-      memberKey: z.string().optional().describe("Lokha Member API Key"),
+      token: z.string().describe("The secret API key or access token from the provider (stored server-side and overwrites any prior token for that provider)"),
+      memberKey: z.string().optional().describe("Optional Lokha Member API Key (omitted when authenticated via OAuth or Bearer header)"),
     },
     handler: async (
       args: { provider: "buffer" | "zernio"; token: string; memberKey?: string },
