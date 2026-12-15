@@ -555,15 +555,19 @@ export const agencyGatewayTools: ToolDefinition[] = [
       context
     ) => {
       const isOwner = Boolean(context?.isAdmin || context?.caller?.isOwner);
-      const callerRole = context?.caller?.role || (isOwner ? "owner" : "anonymous");
+      const enforceToken = Boolean(capabilityToken) || !isOwner;
+      const effectiveOwnerOverride = isOwner && !capabilityToken;
+      const callerRole = capabilityToken
+        ? "delegated_agent"
+        : context?.caller?.role || (isOwner ? "owner" : "anonymous");
 
       let tokenLabel: string | null = null;
       let scopedSiteId: string | null = null;
       let allowedTools: string[] | null = null;
       let tokenId: number | null = null;
 
-      // Non-owners MUST present a valid, non-expired, non-revoked capability token
-      if (!isOwner) {
+      // Non-owners (or owners testing a capabilityToken) MUST pass token validation
+      if (enforceToken) {
         if (!capabilityToken || !capabilityToken.startsWith("lokha_cap_")) {
           return {
             ok: false,
