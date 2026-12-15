@@ -86,9 +86,54 @@ async function callUpstreamAgencyMcp(
   method: string,
   params: Record<string, unknown> = {}
 ): Promise<any> {
+  // Perform Streamable HTTP MCP initialize handshake first to obtain Mcp-Session-Id
+  const reqHeaders: Record<string, string> = { ...headers };
+  const initRes = await fetch(serverUrl, {
+    method: "POST",
+    headers: reqHeaders,
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: {
+          name: "lokha-agency-gateway",
+          version: "1.0.0",
+        },
+      },
+    }),
+  });
+
+  const sessionId =
+    initRes.headers.get("mcp-session-id") || initRes.headers.get("Mcp-Session-Id");
+  if (!initRes.ok) {
+    const initErr = await initRes.text();
+    throw new Error(
+      `Upstream MCP initialize returned HTTP ${initRes.status}: ${initErr.slice(0, 400)}`
+    );
+  }
+  await initRes.text().catch(() => "");
+
+  if (sessionId) {
+    reqHeaders["Mcp-Session-Id"] = sessionId;
+    // Send notifications/initialized (best-effort, ignore non-2xx)
+    await fetch(serverUrl, {
+      method: "POST",
+      headers: reqHeaders,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        method: "notifications/initialized",
+      }),
+    })
+      .then((r) => r.text().catch(() => ""))
+      .catch(() => {});
+  }
+
   const res = await fetch(serverUrl, {
     method: "POST",
-    headers,
+    headers: reqHeaders,
     body: JSON.stringify({
       jsonrpc: "2.0",
       id: Date.now(),
