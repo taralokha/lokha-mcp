@@ -16,6 +16,7 @@ import { evermindTools } from "./evermind";
 import { tursoTools } from "./turso";
 import { shieldTools } from "./shield";
 import { githubOwnerTools } from "./github";
+import { agencyGatewayTools } from "./agency-gateway";
 import { checkToolAccess, isToolPaymentRequired } from "../auth";
 import { consumeProKeyCredit } from "../turso";
 
@@ -36,6 +37,7 @@ export const allTools: ToolDefinition[] = [
   ...httpTools,
   ...upstreamMcpTools,
   ...githubOwnerTools,
+  ...agencyGatewayTools,
 ];
 
 /**
