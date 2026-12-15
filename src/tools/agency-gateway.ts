@@ -631,20 +631,20 @@ export const agencyGatewayTools: ToolDefinition[] = [
         toolArgs?.siteId || toolArgs?.metaSiteId || toolArgs?.wixSiteId || ""
       ).trim();
 
-      // Enforce single-site isolation for scoped capability tokens
+      // Enforce single-site isolation (both top-level args and nested payloads) for scoped capability tokens
       if (scopedSiteId) {
-        if (requestedSiteId && requestedSiteId !== scopedSiteId) {
-          const reason = `Site scope violation: token locked to '${scopedSiteId}', attempted '${requestedSiteId}'`;
+        const crossSiteReason = findCrossSiteViolationInPayload(toolArgs, scopedSiteId);
+        if (crossSiteReason) {
           await writeAuditLog(env, {
             connectorSlug,
             tokenLabel,
             callerRole,
             toolName,
-            targetSiteId: requestedSiteId,
+            targetSiteId: requestedSiteId || "cross-site",
             policyDecision: "blocked_scope",
-            blockedReason: reason,
+            blockedReason: crossSiteReason,
           });
-          return { ok: false, blocked: true, error: reason };
+          return { ok: false, blocked: true, error: crossSiteReason };
         }
       }
 
@@ -663,7 +663,26 @@ export const agencyGatewayTools: ToolDefinition[] = [
         return { ok: false, blocked: true, error: reason };
       }
 
-      // Enforce PyreSec Destructive-Action Firewall
+      // Block account-level / high-privilege tools for delegated capability tokens unless explicitly allowlisted
+      if (
+        enforceToken &&
+        ACCOUNT_LEVEL_OWNER_ONLY_TOOLS.has(toolName) &&
+        !(allowedTools && allowedTools.includes(toolName))
+      ) {
+        const reason = `PyreSec Agency Firewall blocked account-level tool '${toolName}' for delegated capability token.`;
+        await writeAuditLog(env, {
+          connectorSlug,
+          tokenLabel,
+          callerRole,
+          toolName,
+          targetSiteId: requestedSiteId || scopedSiteId,
+          policyDecision: "blocked_pyresec",
+          blockedReason: reason,
+        });
+        return { ok: false, blocked: true, error: reason };
+      }
+
+      // Enforce PyreSec Destructive-Action Firewall (tool name + deep argument/payload scan)
       let blockedPatterns = DEFAULT_BLOCKED_PATTERNS;
       try {
         blockedPatterns = JSON.parse(String(conn.default_blocked_patterns || "[]"));
@@ -671,7 +690,7 @@ export const agencyGatewayTools: ToolDefinition[] = [
         blockedPatterns = DEFAULT_BLOCKED_PATTERNS;
       }
       const destructiveMatch = isDestructiveTool(toolName, blockedPatterns);
-      if (destructiveMatch && !(isOwner && allowDestructive)) {
+      if (destructiveMatch && !(effectiveOwnerOverride && allowDestructive)) {
         const reason = `PyreSec Agency Firewall blocked destructive tool '${toolName}' (matched '${destructiveMatch}').`;
         await writeAuditLog(env, {
           connectorSlug,
@@ -683,6 +702,20 @@ export const agencyGatewayTools: ToolDefinition[] = [
           blockedReason: reason,
         });
         return { ok: false, blocked: true, error: reason };
+      }
+
+      const payloadViolation = inspectPayloadForDestructiveOps(toolName, toolArgs);
+      if (payloadViolation && !(effectiveOwnerOverride && allowDestructive)) {
+        await writeAuditLog(env, {
+          connectorSlug,
+          tokenLabel,
+          callerRole,
+          toolName,
+          targetSiteId: requestedSiteId || scopedSiteId,
+          policyDecision: "blocked_pyresec",
+          blockedReason: payloadViolation,
+        });
+        return { ok: false, blocked: true, error: payloadViolation };
       }
 
       // Resolve server-side upstream credentials
