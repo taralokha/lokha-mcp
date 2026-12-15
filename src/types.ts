@@ -43,6 +43,10 @@ export interface Env {
   OAUTH_SIGNING_SECRET?: string;
   GITHUB_PAT?: string;
   GITHUB_TOKEN?: string;
+  WIX_API_KEY?: string;
+  WIX_ACCOUNT_ID?: string;
+  INSTAWP_API_KEY?: string;
+  WP_AGENCY_API_KEY?: string;
 }
 
 export type PlatformRole = "owner" | "curator" | "author" | "agent" | "subscriber" | "anonymous";
