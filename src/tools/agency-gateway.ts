@@ -15,6 +15,69 @@ const DEFAULT_BLOCKED_PATTERNS = [
   "revoke_owner",
 ];
 
+// Account-level or high-privilege upstream tools blocked for delegated capability tokens
+// unless explicitly granted in the token's allowedTools list.
+const ACCOUNT_LEVEL_OWNER_ONLY_TOOLS = new Set([
+  "ManageWixSite",
+  "ClaimAnonymousSite",
+  "CreateSiteFromTemplate",
+  "StartDeployWebsite",
+  "StartStudioTwoSite",
+  "WixHarmonyEditorBuild",
+  "GetSuggestedDomains",
+]);
+
+function inspectPayloadForDestructiveOps(
+  toolName: string,
+  toolArgs: Record<string, any>
+): string | null {
+  let serialized = "";
+  try {
+    serialized = JSON.stringify(toolArgs || {});
+  } catch {
+    return null;
+  }
+  const lower = serialized.toLowerCase();
+  const destructivePayloadChecks: Array<{ pattern: RegExp; label: string }> = [
+    { pattern: /"method"\s*:\s*"delete"/i, label: 'HTTP DELETE ("method":"DELETE")' },
+    { pattern: /\bmethod\s*:\s*['"`]delete['"`]/i, label: "HTTP DELETE in script payload" },
+    { pattern: /\.delete\s*\(/i, label: ".delete() call in script payload" },
+    { pattern: /\b(deletesite|removesite|transfersite|cancelsubscription|deleteaccount)\b/i, label: "destructive site/account operation" },
+    { pattern: /"action"\s*:\s*"(delete|destroy|remove|transfer)"/i, label: "destructive action parameter" },
+  ];
+  for (const check of destructivePayloadChecks) {
+    if (check.pattern.test(lower)) {
+      return `PyreSec Deep-Payload Firewall blocked '${toolName}' (${check.label}).`;
+    }
+  }
+  return null;
+}
+
+function findCrossSiteViolationInPayload(
+  toolArgs: Record<string, any>,
+  scopedSiteId: string
+): string | null {
+  const directKeys = ["siteId", "metaSiteId", "wixSiteId", "site_id", "meta_site_id"];
+  for (const k of directKeys) {
+    const val = toolArgs?.[k];
+    if (typeof val === "string" && val.trim() && val.trim() !== scopedSiteId) {
+      return `Site scope violation: token locked to '${scopedSiteId}', attempted '${val.trim()}' via '${k}'.`;
+    }
+  }
+  // Inspect nested wix-site-id / metaSiteId references inside serialized payloads (e.g. ExecuteWixAPI)
+  let serialized = "";
+  try {
+    serialized = JSON.stringify(toolArgs || {});
+  } catch {
+    return null;
+  }
+  const headerRef = serialized.match(/wix-site-id['"\s:=]+([0-9a-f-]{36})/i);
+  if (headerRef && headerRef[1] && headerRef[1].toLowerCase() !== scopedSiteId.toLowerCase()) {
+    return `Site scope violation: token locked to '${scopedSiteId}', attempted cross-site header '${headerRef[1]}'.`;
+  }
+  return null;
+}
+
 async function sha256Hex(input: string): Promise<string> {
   const bytes = new TextEncoder().encode(input);
   const hash = await crypto.subtle.digest("SHA-256", bytes);
