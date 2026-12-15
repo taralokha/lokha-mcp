@@ -15,6 +15,7 @@ import { composioTools } from "./composio";
 import { evermindTools } from "./evermind";
 import { tursoTools } from "./turso";
 import { shieldTools } from "./shield";
+import { githubOwnerTools } from "./github";
 import { checkToolAccess, isToolPaymentRequired } from "../auth";
 import { consumeProKeyCredit } from "../turso";
 
@@ -34,6 +35,7 @@ export const allTools: ToolDefinition[] = [
   ...r2Tools,
   ...httpTools,
   ...upstreamMcpTools,
+  ...githubOwnerTools,
 ];
 
 /**
@@ -56,7 +58,7 @@ function inferToolAnnotations(tool: ToolDefinition): {
   const isReadOnly =
     /(^|_)(get|list|search|browse|read|status|analytics|queue|docs|shield_scan|trending|info)(_|$)/.test(
       name
-    ) && !/(create|update|delete|publish|send|submit|claim|buy|execute|write|forget|flush|broadcast)/.test(name);
+    ) && !/(create|update|delete|publish|send|submit|claim|buy|execute|write|forget|flush|broadcast|patch|action)/.test(name);
 
   const isDestructive = /(^|_)(delete|forget|remove|cancel)(_|$)/.test(name);
   const isIdempotent =

@@ -41,6 +41,8 @@ export interface Env {
   GITHUB_OAUTH_CLIENT_SECRET?: string;
   GITHUB_ALLOWED_USERS?: string;
   OAUTH_SIGNING_SECRET?: string;
+  GITHUB_PAT?: string;
+  GITHUB_TOKEN?: string;
 }
 
 export type PlatformRole = "owner" | "curator" | "author" | "agent" | "subscriber" | "anonymous";
