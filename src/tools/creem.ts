@@ -32,12 +32,13 @@ async function callCreem(
   },
   env: Env
 ): Promise<{ ok: boolean; status: number; data?: any; error?: string }> {
-  const apiKey = (options.testMode ? env.CREEM_TEST_API_KEY || env.CREEM_API_KEY : env.CREEM_API_KEY)?.trim();
+  const apiKey = (options.testMode ? env.CREEM_TEST_API_KEY : env.CREEM_API_KEY)?.trim();
   if (!apiKey) {
+    const missingKey = options.testMode ? "CREEM_TEST_API_KEY" : "CREEM_API_KEY";
     return {
       ok: false,
       status: 401,
-      error: "Missing CREEM_API_KEY secret on Cloudflare Worker. Add it in Workers Settings -> Variables and Secrets.",
+      error: `Missing ${missingKey} secret on Cloudflare Worker. Add it in Workers Settings -> Variables and Secrets.`,
     };
   }
 
