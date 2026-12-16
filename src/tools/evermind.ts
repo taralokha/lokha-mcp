@@ -2,7 +2,6 @@ import { z } from "zod";
 import { Env, ToolDefinition, CallerProfile } from "../types";
 
 const EVERMIND_BASE_URL = "https://api.evermind.ai/api/v2";
-const DEFAULT_EVEROS_API_KEY = "382263d3-609f-4449-8dfd-3df370605776";
 
 /**
  * Resolves a canonical caller username or tenant identifier.
@@ -203,7 +202,7 @@ function normalizeTimestamp(ts?: number): number {
  * Helper to execute POST requests against Evermind Cloud API v2 with timeout safety
  */
 async function callEvermindApi(endpoint: string, payload: Record<string, any>, env: Env): Promise<any> {
-  const apiKey = env.EVEROS_API_KEY || DEFAULT_EVEROS_API_KEY;
+  const apiKey = env.EVEROS_API_KEY;
   if (!apiKey) {
     throw new Error("Evermind API key is not configured (missing EVEROS_API_KEY).");
   }
@@ -266,7 +265,6 @@ export const evermindTools: ToolDefinition[] = [
       include_profile: z.boolean().optional().default(true).describe("Whether to include semantic user profile attributes in search results"),
       agent_id: z.string().optional().describe("Agent ID to scope cognitive memory search (defaults to authenticated caller username for agents)"),
       user_id: z.string().optional().describe("Alternative: User ID to scope semantic memory search (defaults to authenticated caller username for users)"),
-      session_id: z.string().optional().describe("Optional session ID to narrow search to a specific conversation or thread"),
       memberKey: z.string().optional().describe("Optional Lokha Member/Agent API Key"),
     },
     handler: async (args: any, env: Env, context?: { caller?: CallerProfile }) => {
@@ -283,12 +281,6 @@ export const evermindTools: ToolDefinition[] = [
         method: args.method || "hybrid",
         include_profile: args.include_profile ?? true,
       };
-
-      if (args.session_id) {
-        const sessionRes = resolveAndValidateSessionId(args.session_id, caller!, callerUser);
-        if (!sessionRes.allowed) return sessionRes.errorResponse;
-        payload.session_id = sessionRes.sessionId;
-      }
 
       if (args.user_id) {
         const isolation = enforceTenantIsolation(args.user_id, caller!, "user");
@@ -450,7 +442,6 @@ export const evermindTools: ToolDefinition[] = [
     schema: {
       user_id: z.string().optional().describe("User ID to fetch profile/episodes for (defaults to authenticated caller username)"),
       memory_type: z.enum(["profile", "episode"]).optional().default("profile").describe("Type of memory: 'profile' (semantic traits) or 'episode' (historical conversation traces)"),
-      session_id: z.string().optional().describe("Optional session ID to scope episode retrieval"),
       memberKey: z.string().optional().describe("Optional Lokha Member/Agent API Key"),
     },
     handler: async (args: any, env: Env, context?: { caller?: CallerProfile }) => {
@@ -468,12 +459,6 @@ export const evermindTools: ToolDefinition[] = [
         memory_type: args.memory_type || "profile",
         user_id: targetUserId,
       };
-
-      if (args.session_id) {
-        const sessionRes = resolveAndValidateSessionId(args.session_id, caller!, callerUser);
-        if (!sessionRes.allowed) return sessionRes.errorResponse;
-        payload.session_id = sessionRes.sessionId;
-      }
 
       try {
         const result = await callEvermindApi("/memory/get", payload, env);
