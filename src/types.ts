@@ -43,6 +43,9 @@ export interface Env {
   OAUTH_SIGNING_SECRET?: string;
   GITHUB_PAT?: string;
   GITHUB_TOKEN?: string;
+  JITH_GH_APP_ID?: string;
+  JITH_GH_INSTALLATION_ID?: string;
+  JITH_GH_PRIVATE_KEY?: string;
   WIX_API_KEY?: string;
   WIX_ACCOUNT_ID?: string;
   INSTAWP_API_KEY?: string;

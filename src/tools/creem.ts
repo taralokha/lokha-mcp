@@ -150,6 +150,37 @@ export const creemTools: ToolDefinition[] = [
     },
   },
   {
+    name: "creem_update_product",
+    description: "Update an existing Creem.io product via PATCH /v1/products/{id} (e.g. default_success_url, name, description, price) (owner-only).",
+    scope: "private",
+    tier: "free",
+    schema: {
+      productId: z.string().describe("Creem product ID (e.g. prod_...)"),
+      name: z.string().optional().describe("Updated product name"),
+      description: z.string().optional().describe("Updated product description"),
+      defaultSuccessUrl: z.string().url().optional().describe("Updated default_success_url after checkout"),
+      taxMode: z.enum(["inclusive", "exclusive"]).optional(),
+      taxCategory: z.enum(["saas", "digital-goods-service", "ebooks"]).optional(),
+      imageUrl: z.string().url().optional(),
+      testMode: z.boolean().optional().default(false).describe("Use Creem test-api.creem.io if true"),
+    },
+    handler: async (args: any, env: Env, context?: ToolCtx) => {
+      const denied = assertOwner(context);
+      if (denied) return { ok: false, error: denied };
+      const body: Record<string, unknown> = {};
+      if (args.name !== undefined) body.name = args.name;
+      if (args.description !== undefined) body.description = args.description;
+      if (args.defaultSuccessUrl !== undefined) body.default_success_url = args.defaultSuccessUrl;
+      if (args.taxMode !== undefined) body.tax_mode = args.taxMode;
+      if (args.taxCategory !== undefined) body.tax_category = args.taxCategory;
+      if (args.imageUrl !== undefined) body.image_url = args.imageUrl;
+      if (Object.keys(body).length === 0) {
+        return { ok: false, error: "Provide at least one field to update (name, description, defaultSuccessUrl, taxMode, taxCategory, imageUrl)." };
+      }
+      return callCreem(`/products/${encodeURIComponent(args.productId)}`, { method: "PATCH", body, testMode: args.testMode }, env);
+    },
+  },
+  {
     name: "creem_create_checkout",
     description: "Create a Creem.io checkout session and return a hosted payment URL (owner-only).",
     scope: "private",
