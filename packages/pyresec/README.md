@@ -47,3 +47,21 @@ Want runtime prompt-injection blocking, DLP secret redaction, and SHA-256 rug-pu
 - **Lokha MCP Pro ($19/mo):** [Subscribe via Creem.io](https://www.creem.io/product/prod_3cuI8Y4zhT8i35HHwKtbgB)
 - **PyreSec Shield Team ($49/mo):** [Subscribe via Creem.io](https://www.creem.io/product/prod_6lFhbF1pqIucD6qJCI45eJ)
 - **Live OAuth 2.1 Gateway:** `https://mcp.lokha.today/oauth/mcp`
+
+## Additional high-severity checks
+
+These local text checks flag patterns for review. They cannot determine
+whether earlier validation ran or what a hostname resolves to at runtime.
+
+| Rule | Signal |
+| --- | --- |
+| PYRE-013 | Request targets a cloud workload credential endpoint |
+| PYRE-014 | Request targets IPv6 instance metadata |
+| PYRE-015 | Tool input controls the entire fetch destination |
+| PYRE-016 | Hidden HTML comment directs an agent |
+| PYRE-017 | Hidden element contains tool instructions |
+| PYRE-018 | Image alternative text directs an agent |
+| PYRE-019 | External content promoted to system instructions |
+| PYRE-020 | Wildcard OAuth redirect registration |
+| PYRE-021 | Redirect URI accepted by prefix alone |
+| PYRE-022 | Request supplies an unchecked redirect destination |

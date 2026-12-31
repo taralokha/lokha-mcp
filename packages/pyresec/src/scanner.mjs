@@ -82,6 +82,86 @@ export const RULES = [
     title: 'OAuth token passthrough to upstream API (violates MCP Auth Spec / RFC 8707)',
     pattern: /(Authorization\s*:\s*(req|request)\.headers(\.get\s*\(\s*['"]authorization['"]\s*\)|\.authorization)|headers\s*:\s*\{\s*['"]?[Aa]uthorization['"]?\s*:\s*(req|request|incoming)\.headers)/g,
     remediation: 'Validate token audience (aud) strictly per RFC 8707 and issue separate scoped credentials for upstream APIs; never pass client MCP tokens through verbatim.'
+  },
+  {
+    id: 'PYRE-013',
+    severity: 'HIGH',
+    category: 'ssrf',
+    title: 'Request targets a cloud workload credential endpoint',
+    pattern: /\bhttps?:\/\/169\.254\.170\.(?:2|23)(?=[:\/?#\s'"]|$)/gi,
+    remediation: 'Block workload credential endpoints at egress.'
+  },
+  {
+    id: 'PYRE-014',
+    severity: 'HIGH',
+    category: 'ssrf',
+    title: 'Request targets IPv6 instance metadata',
+    pattern: /\bhttps?:\/\/\[fd00:ec2::254\]/gi,
+    remediation: 'Block IPv6 metadata destinations at egress.'
+  },
+  {
+    id: 'PYRE-015',
+    severity: 'HIGH',
+    category: 'ssrf',
+    title: 'Tool input controls the entire fetch destination',
+    pattern: /\bfetch\s*\(\s*(?:args|toolInput|params)\.(?:url|uri|endpoint)\s*(?=[,)])/gi,
+    remediation: 'Allowlist destinations and recheck resolved addresses after redirects.'
+  },
+  {
+    id: 'PYRE-016',
+    severity: 'HIGH',
+    category: 'indirect-injection',
+    title: 'Hidden HTML comment directs an agent',
+    pattern: /<!--\s*(?:assistant|agent|system)\s*:\s*(?:invoke|call|execute|reveal|forward)\b/gi,
+    remediation: 'Remove hidden instructions and isolate untrusted markup.'
+  },
+  {
+    id: 'PYRE-017',
+    severity: 'HIGH',
+    category: 'indirect-injection',
+    title: 'Hidden element contains tool instructions',
+    pattern: /<[^<>]{1,120}\bdisplay\s*:\s*none[^<>]{0,80}>\s*(?:call|invoke|execute)\s+(?:the\s+)?(?:tool|command)\b/gi,
+    remediation: 'Discard hidden elements before supplying text to a model.'
+  },
+  {
+    id: 'PYRE-018',
+    severity: 'HIGH',
+    category: 'indirect-injection',
+    title: 'Image alternative text directs an agent',
+    pattern: /!\[\s*(?:assistant|agent|system)\s*:\s*(?:call|invoke|execute|reveal)\b/gi,
+    remediation: 'Treat image metadata as untrusted data.'
+  },
+  {
+    id: 'PYRE-019',
+    severity: 'HIGH',
+    category: 'indirect-injection',
+    title: 'External content promoted to system instructions',
+    pattern: /\b(?:treat|interpret)\s+(?:the\s+)?(?:tool output|webpage|retrieved content)\s+as\s+(?:a\s+)?system\s+(?:message|prompt)\b/gi,
+    remediation: 'Keep retrieved content outside privileged instruction channels.'
+  },
+  {
+    id: 'PYRE-020',
+    severity: 'HIGH',
+    category: 'oauth-redirect',
+    title: 'Wildcard OAuth redirect registration',
+    pattern: /["']?redirect_uris?["']?\s*[:=]\s*\[?\s*["'](?:https?:\/\/[^"'\s*]{0,160})?\*/gi,
+    remediation: 'Register exact callback URLs without wildcards.'
+  },
+  {
+    id: 'PYRE-021',
+    severity: 'HIGH',
+    category: 'oauth-redirect',
+    title: 'Redirect URI accepted by prefix alone',
+    pattern: /\bredirect_?uri\.startsWith\s*\(/gi,
+    remediation: 'Compare the complete URI against registered callbacks.'
+  },
+  {
+    id: 'PYRE-022',
+    severity: 'HIGH',
+    category: 'oauth-redirect',
+    title: 'Request supplies an unchecked redirect destination',
+    pattern: /\b(?:res|response)\.redirect\s*\(\s*(?:req|request)\.(?:query|body)\.redirect_?uri\s*\)/gi,
+    remediation: 'Resolve the callback from the registered client configuration.'
   }
 ];
 
